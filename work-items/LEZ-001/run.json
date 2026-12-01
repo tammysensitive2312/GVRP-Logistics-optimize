@@ -8,8 +8,8 @@
     "GVRP_Document"
   ],
   "graphHash": "dd102f16a0bb44c675032aab0813a841f1b446ea1fa8d99958fa094d0e8de614",
-  "state": "implement",
-  "revision": 10,
+  "state": "cancelled",
+  "revision": 11,
   "history": [
     {
       "revision": 1,
@@ -5237,6 +5237,20 @@
           "GVRP_Document/source/design/sequence_old/VRP-002.puml": "0e086158a52cc18d829ff5aabd5562fe3b23bafaee99a0804edf6479d29563ec"
         }
       }
+    },
+    {
+      "revision": 11,
+      "from": "implement",
+      "event": "cancel",
+      "to": "cancelled",
+      "evidence": {
+        "cancellation": {
+          "path": "work-items/LEZ-001/cancellation.md",
+          "sha256": "32d332669e4795cde73e8a1cb9b2534f8d702b505f38e1b6f7378887129c1718"
+        }
+      },
+      "snapshot": "e0f94fdaa161216943c208229f0587c99a47615c69ac38828ed589f10b471cec",
+      "time": "2026-12-01T17:10:14.050Z"
     }
   ],
   "handoff": null,

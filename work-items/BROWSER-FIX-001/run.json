@@ -6,8 +6,8 @@
     "GVRP_Entry_client_v2/src"
   ],
   "graphHash": "dd102f16a0bb44c675032aab0813a841f1b446ea1fa8d99958fa094d0e8de614",
-  "state": "verify",
-  "revision": 4,
+  "state": "cancelled",
+  "revision": 5,
   "history": [
     {
       "revision": 1,
@@ -68,6 +68,20 @@
       },
       "snapshot": "60aae80d107257e5378073e86e1cf4e1744f533a2f5a12d3211d7adf106f85c8",
       "time": "2026-10-29T00:55:13.484Z"
+    },
+    {
+      "revision": 5,
+      "from": "verify",
+      "event": "cancel",
+      "to": "cancelled",
+      "evidence": {
+        "cancellation": {
+          "path": "work-items/BROWSER-FIX-001/cancellation.md",
+          "sha256": "e5ee289f329e737b9f4c89587e3b63c3a4c43b0258ec98747bcf5feadbced6e8"
+        }
+      },
+      "snapshot": "1d912a21cb48a28c1d026c9a21ffc10abf1303f2529435e1fa25a58e57c5bcb0",
+      "time": "2026-12-01T17:10:13.774Z"
     }
   ],
   "handoff": null,
