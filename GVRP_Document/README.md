@@ -154,6 +154,7 @@ History
 Shared
 
 - `_shared/puml-styling.puml` — stereotype colours used by the class diagrams
+- `_shared/puml-flow-theme.puml` — readable shared theme for sequence, activity, state, component, deployment, and use-case diagrams
 
 IDE metadata under `GVRP_Document/.idea` and `GVRP_Document/source/.idea` is untracked and was left
 untouched.

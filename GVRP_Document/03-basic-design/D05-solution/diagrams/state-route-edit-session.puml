@@ -1,0 +1,42 @@
+@startuml
+!pragma layout smetana
+!include ../../../_shared/puml-flow-theme.puml
+
+title D05 — Planner Route Edit-Session UI State Machine (RouteViewComponent)
+
+[*] --> Viewing : Active solution loaded\n(routes.length > 0)
+
+state Viewing : Read-only route cards\nCustomize button enabled
+
+state "Edit Session (editing = true)" as EditSession {
+  state Debouncing : previewStale = true, Save disabled\n350 ms debounce timer
+  state Evaluating : evaluating = true\nPOST /solutions/{id}/evaluate\n"Recalculating times and totals..."
+  state PreviewFeasible : preview.feasible = true, previewStale = false\nFresh times & totals applied\nSave revision enabled
+  state PreviewInfeasible : preview.feasible = false\nViolations list shown\nSave revision disabled
+  state EvaluateError : evaluateError != null (400 / 502)\nDraft edits preserved\nRetry & Discard available
+  state Saving : saving = true\nPOST /solutions/{id}/revisions\nControls locked
+  state Conflict409 : saveConflict = true (HTTP 409)\nBanner + "Load latest" action\n(preview auto-refreshes)
+
+  Debouncing --> Evaluating : 350 ms elapsed
+
+  Evaluating --> PreviewFeasible : 200 feasible = true
+  Evaluating --> PreviewInfeasible : 200 feasible = false
+  Evaluating --> EvaluateError : 400 / 502 / network error
+
+  PreviewFeasible --> Debouncing : Drag stop / Undo
+  PreviewInfeasible --> Debouncing : Drag stop / Undo
+  EvaluateError --> Debouncing : Drag stop / Undo
+  EvaluateError --> Evaluating : Click Retry
+
+  PreviewFeasible --> Saving : Click Save revision\n(canSave() == true)
+  Saving --> Conflict409 : 409 stale base
+  Saving --> Evaluating : 422 / 502 error\n(show saveError + re-evaluate)
+  Conflict409 --> Debouncing : Drag stop / Undo
+}
+
+Viewing --> Evaluating : Click Customize\n(build draftRoutes)
+Saving --> Viewing : 200 saved\n(SolutionStore.setSolution + exit)
+Conflict409 --> Viewing : Click Load latest\n(GET /latest-revision -> loadById)
+EditSession --> Viewing : Click Discard\n(cancelEdit, except while saving)
+
+@enduml

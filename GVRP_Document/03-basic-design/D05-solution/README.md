@@ -5,6 +5,7 @@ manual changes without saving them, save a manual revision, and compare or apply
 
 Screens: tabs of `/main` (no route of their own).
 Diagrams: [sequence-save-revision.svg](diagrams/sequence-save-revision.svg) ([source](diagrams/sequence-save-revision.puml)),
+[state-route-edit-session.svg](diagrams/state-route-edit-session.svg) ([source](diagrams/state-route-edit-session.puml)),
 [sequence-pareto.svg](diagrams/sequence-pareto.svg) ([source](diagrams/sequence-pareto.puml)),
 [state-solution-revision.svg](diagrams/state-solution-revision.svg) ([source](diagrams/state-solution-revision.puml)).
 
@@ -57,7 +58,9 @@ Seven endpoints, `ROLE_PLANNER`, branch-scoped (BR-090). All live under `/api/v1
 
 ## 3. Evaluate and save
 
-See `sequence-save-revision.puml`.
+See `sequence-save-revision.puml` and `state-route-edit-session.puml`.
+
+* **Client edit session (`RouteViewComponent`):** `Customize` clones routes into editable `draftRoutes` (only `ORDER` stops are draggable; 30-step Undo stack). Each drag or Undo marks the preview stale and debounces `evaluate` by 350 ms; `Save revision` stays disabled until a fresh feasible preview returns without errors, and `409` offers `Load latest` via `GET /latest-revision`.
 
 * **Validation (both calls):** a plan that repeats an order, or drops an order that was planned in the base,
   answers `400` (BR-094).

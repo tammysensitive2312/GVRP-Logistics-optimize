@@ -1,0 +1,98 @@
+' ============================================
+' GVRP documentation — shared PlantUML flow & architecture theme
+' ============================================
+' Include fragment (not a standalone diagram) for sequence, activity, state,
+' component, deployment, and use-case diagrams. Class diagrams use
+' `_shared/puml-styling.puml` instead.
+' Usage (adjust relative depth):
+'     !include ../../_shared/puml-flow-theme.puml
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam dpi 150
+skinparam defaultFontName "Segoe UI", "Inter", "Arial", sans-serif
+skinparam defaultFontSize 13
+skinparam defaultFontColor #1E293B
+skinparam titleFontSize 16
+skinparam titleFontStyle bold
+skinparam titleFontColor #0F172A
+
+skinparam ArrowColor #475569
+skinparam ArrowThickness 1.3
+skinparam ArrowFontSize 12
+skinparam ArrowFontColor #334155
+
+skinparam maxMessageSize 180
+skinparam wrapWidth 220
+skinparam boxPadding 12
+skinparam SequenceMessageAlign center
+skinparam LifelineStrategy nosolid
+
+skinparam participant {
+  BackgroundColor #F8FAFC
+  BorderColor #4A90E2
+  BorderThickness 1.5
+  FontColor #0F172A
+  FontStyle bold
+}
+skinparam actor {
+  BackgroundColor #EFF6FF
+  BorderColor #4A90E2
+  FontColor #0F172A
+}
+skinparam database {
+  BackgroundColor #F0FDF4
+  BorderColor #16A34A
+  FontColor #14532D
+}
+skinparam queue {
+  BackgroundColor #FFFBEB
+  BorderColor #D97706
+  FontColor #78350F
+}
+skinparam sequence {
+  LifeLineBorderColor #94A3B8
+  LifeLineBackgroundColor #F1F5F9
+  GroupBorderColor #94A3B8
+  GroupBackgroundColor #F8FAFC
+  GroupHeaderFontColor #1E293B
+  DividerBackgroundColor #EFF6FF
+  DividerBorderColor #93C5FD
+  DividerFontColor #1E3A8A
+}
+skinparam component {
+  BackgroundColor #F8FAFC
+  BorderColor #4A90E2
+  FontColor #0F172A
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #CBD5E1
+  FontColor #334155
+}
+skinparam state {
+  BackgroundColor #F8FAFC
+  BorderColor #4A90E2
+  FontColor #0F172A
+  StartColor #1E293B
+  EndColor #1E293B
+}
+skinparam activity {
+  BackgroundColor #F8FAFC
+  BorderColor #4A90E2
+  DiamondBackgroundColor #EFF6FF
+  DiamondBorderColor #4A90E2
+  FontColor #0F172A
+}
+skinparam usecase {
+  BackgroundColor #F8FAFC
+  BorderColor #4A90E2
+  FontColor #0F172A
+}
+skinparam note {
+  BackgroundColor #FEF9C3
+  BorderColor #CA8A04
+  FontColor #422006
+  FontSize 12
+}

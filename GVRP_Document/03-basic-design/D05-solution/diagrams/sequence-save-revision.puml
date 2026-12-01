@@ -1,50 +1,68 @@
 @startuml
-!theme plain
+!include ../../../_shared/puml-flow-theme.puml
+
+title D05 — Planner Manual Route Editing: Preview, Save Revision & Conflict Recovery
+
 actor Planner
-participant "Route view\n(drag and drop)" as UI
-participant "SolutionController\n/api/v1/solutions" as API
-participant "RouteCustomizationService" as SVC
-participant "EngineApiClient" as ENG
-participant "Engine API\n/optimization/evaluate" as ENGINE
-participant "RouteComplianceService" as LEZ
-database "MySQL" as DB
+participant "RouteView\n(Angular UI)" as UI
+participant "Entry API\n(RouteCustomizationService)" as Entry
+participant "LEZ Check\n(RouteComplianceService)" as LEZ
+participant "Engine API\n(/optimization/evaluate)" as Engine
+database "MySQL\ngvrp_db" as DB
 
-title D05 S-2 Evaluate and save a manual revision
-
-Planner -> UI: move stops between routes
-UI -> API: POST /solutions/{id}/evaluate {routes[]}
-API -> SVC: evaluate(id, branchId, request)
-SVC -> DB: load base solution (branch-scoped)
-alt duplicate order or a planned order dropped
-  SVC --> API: 400 (BR-094)
-else valid plan
-  SVC -> ENG: evaluateRoutes(engineRequest)
-  ENG -> ENGINE: POST /evaluate
-  alt engine unreachable
-    ENGINE --> ENG: timeout / 5xx
-    SVC --> API: 502
-  else answered
-    ENGINE --> ENG: totals, violations, feasible
-    SVC -> LEZ: current restrictions -> LEZ violations
-    SVC --> API: 200 RouteEvaluateResponseDTO\n(nothing persisted)
+== 1. Enter Edit Mode & Live Preview (No Persistence) ==
+Planner -> UI: Click Customize (startEdit)
+UI -> UI: Clone routes into draftRoutes\n(only ORDER stops draggable;\nundo stack depth = 30)
+Planner -> UI: Drag/reorder stop or click Undo
+UI -> UI: Set previewStale = true\n(Save disabled); debounce 350 ms
+UI -> Entry: POST /api/v1/solutions/{id}/evaluate\n{routes: [{vehicle_id, stop_order_ids[]}]}
+Entry -> DB: Load base solution (branch-scoped)
+alt Foreign/missing solution or invalid plan\n(empty route, duplicate/changed orders)
+  Entry --> UI: 400 (0040402 / 0040001, BR-094)
+else Valid draft
+  Entry -> Entry: Pre-check OVER_CAPACITY &\nSKILL_MISMATCH
+  Entry -> Engine: POST /api/v1/optimization/evaluate
+  alt Engine unreachable / timeout
+    Engine --> Entry: Timeout / 5xx
+    Entry --> UI: 502 (0050002) — edits kept,\nshow Retry button
+  else Evaluated
+    Engine --> Entry: Recalculated stops, totals,\nviolations, feasible
+    Entry -> LEZ: Check stops against current\nbranch LEZ restrictions
+    LEZ --> Entry: Additive LEZ violations
+    Entry --> UI: 200 RouteEvaluateResponseDTO\n(nothing persisted)
+    UI -> UI: Apply fresh arrival/load times;\npreviewStale = false
   end
 end
-API --> UI: preview: totals, violations, warnings
 
-Planner -> UI: Save
-UI -> API: POST /solutions/{id}/revisions {routes[]}
-API -> SVC: saveRevision(id, branchId, request)
-SVC -> DB: latest revision of the chain
-alt base is not the latest
-  SVC --> API: 409 + latest revision id
-  API --> UI: reload offer (GET /latest-revision)
-else base is latest
-  SVC -> ENG: evaluateRoutes (re-evaluated server-side)
-  alt infeasible or hard violation
-    SVC --> API: 422 Route plan violates hard constraints
-  else feasible
-    SVC -> DB: insert MANUAL_EDITED child of base,\nroutes, stops, LEZ verdicts
-    SVC --> API: 200 SolutionDetailResponseDTO
+== 2. Save Manual Revision (Server Re-evaluates) ==
+note over UI: Save button enabled only when\nfresh preview is feasible & no errors
+Planner -> UI: Click Save revision
+UI -> Entry: POST /api/v1/solutions/{id}/revisions\n{routes[]}
+Entry -> DB: Walk chain to latestRevision(base)
+alt Base is no longer latest revision
+  Entry --> UI: 409 (0040901, latest revision id)
+  UI -> UI: Show conflict banner + Load latest;\nrefresh preview
+else Base is latest
+  Entry -> Engine: Re-evaluate routes server-side
+  Entry -> LEZ: Re-check current LEZ rules
+  alt !feasible or any hard violation\n(other than UNASSIGNED_INCREASE)
+    Entry --> UI: 422 (0042201) — not saved;\nclient refreshes preview
+  else Feasible
+    Entry -> DB: Insert MANUAL_EDITED child\n(parent_solution_id = base, job_id = NULL),\nroutes, stops, unassigned copies & LEZ verdicts
+    note right of DB: Base solution & orders.status\nare never modified
+    Entry --> UI: 200 SolutionDetailResponseDTO
+    UI -> UI: SolutionStore.setSolution(saved)\n& exit edit mode
   end
 end
+
+== 3. Conflict Recovery (After 409) ==
+opt Planner clicks Load latest
+  Planner -> UI: Click Load latest (loadLatestAndExit)
+  UI -> Entry: GET /api/v1/solutions/{id}/latest-revision
+  Entry --> UI: 200 {id: latestId}
+  UI -> Entry: GET /api/v1/solutions/{latestId}
+  Entry --> UI: 200 SolutionDetailResponseDTO
+  UI -> UI: Load latest into SolutionStore\n& discard edit draft
+end
+
 @enduml
