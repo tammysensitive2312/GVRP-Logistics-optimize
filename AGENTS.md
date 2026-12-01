@@ -72,7 +72,19 @@ Undocumented agent memory is never project truth. Promote verified knowledge (re
 
 ## 13. Specialized Skills
 
-Load skills under `.agents/skills/` on demand for task-specific methods; do not invoke every skill. Project policy comes from this file.
+Load skills under `.agents/skills/` on demand for task-specific methods; do not invoke every skill. Project policy comes from this file. Always load the matching skill before acting when a task matches a trigger below:
+
+| When the task involves... | Load skill first |
+|---|---|
+| Academic search, literature review, DOIs, BibTeX | `paper-lookup`, `literature-review`, `citation-management` |
+| Research questions, hypotheses, critical appraisal | `hypothesis-generation`, `scientific-critical-thinking` |
+| Experiment design, sample size/power, statistical models | `experimental-design`, `statistical-power`, `statsmodels` |
+| Charts or publication-grade scientific figures | `scientific-visualization`, `matplotlib` |
+| Graphs, multi-objective optimization, discrete-event simulation | `networkx`, `pymoo`, `simpy` |
+| System, C4, or PlantUML architecture/flow diagrams | `architecture-diagrams` |
+| PowerPoint (`.pptx`) or Word (`.docx`) deliverables | `pptx`, `docx` |
+| Security or tenant-isolation review | `security-audit` |
+| Frontend UI/UX design or changes (`GVRP_Entry_client_v2`) | `gvrp-ui-ux` (with `a11y-debugging` for live checks) |
 
 ## 14. Test Integrity
 
