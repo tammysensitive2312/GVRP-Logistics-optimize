@@ -4,7 +4,7 @@
 
 **Decision.**
 
-- Added `ServiceKeyFilter` requiring `X-Engine-Key` (`${engine.inbound-key}`) with constant-time comparison across all Engine endpoints except exact `GET /api/v1/optimization/health` (`ServiceKeyFilterTest`, `ServiceKeyFilterMockMvcTest`, `EngineApiClientKeyTest`). Fail-closed when the configured key is blank.
+- Added `ServiceKeyFilter` requiring `X-Engine-Key` (Engine property `gvrp.security.inbound-key`, sent by Entry via `engine.inbound-key`) with constant-time comparison across all Engine endpoints except exact `GET /api/v1/optimization/health` (`ServiceKeyFilterTest`, `ServiceKeyFilterMockMvcTest`, `EngineApiClientKeyTest`). Fail-closed when the configured key is blank.
 - Bounded `max_iterations`, `num_threads`, entity counts (`400` / `413` via `OptimizationControllerLimitsTest`), and enforced `SolverDeadline` (`SolverDeadlineTest`).
 - Closes `SEC-010` in `docs/security/SECURITY_CHECKLIST.md`.
 

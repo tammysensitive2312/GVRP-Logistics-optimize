@@ -148,8 +148,10 @@ Additional tenant-oracle and boundary hardening implemented across `SEC-013`, `S
 * `RouteSendService.sendRoute` validates solution ownership and route membership *before* acquiring
   `findWithLockById`, and returns identical `404` for missing, foreign, or ineligible solutions,
   routes, and drivers (`SEC-018`).
-* `VehicleService` checks branch ownership of fleet, depots, and vehicle type before global license
-  plate uniqueness (`409 "License plate is not available."`, `SEC-007`).
+* `VehicleService` validates branch ownership of fleet, depots, and vehicle type before checking global license
+  plate uniqueness on `createVehicle` (`409 "License plate is not available."`, `SEC-007`), and on
+  `updateVehicle` verifies `findByIdAndFleetBranchId` → global plate uniqueness → optional new
+  depot/type ownership.
 
 ### Client-side tenant isolation and XSS hardening
 
@@ -200,7 +202,7 @@ commits only.
 Handling rules the code already follows:
 
 * Geocoding logs only the exception class, because the message can contain the URL with the key.
-* Both `ApiKeyAuthenticationFilter` and Engine `ServiceKeyFilter` log warnings without key values.
+* `ApiKeyAuthenticationFilter` logs rejection warnings without key values; Engine `ServiceKeyFilter` logs startup key-configuration warnings only (no per-request rejection log).
 * `GlobalExceptionHandler.handleHttpMessageNotReadable` answers `"Malformed request body."` and logs
   only the cause simple class name (`SEC-019`); `handleTypeMismatch` omits `ex.getValue()`;
   `JobCleanupService` logs job ID and exception class only (`SEC-LOW-001`).
@@ -218,7 +220,7 @@ Handling rules the code breaks:
 |---|---|
 | TLS | not configured in the application; no proxy, no certificate, no redirect in the repository |
 | CSRF | disabled — sound, because no cookie session exists and the token is a header |
-| CORS | `/api/**` from `http://localhost:*`, `http://127.0.0.1:*`, `http://192.168.*:*`; methods `*`, headers `*`, credentials allowed, preflight cached 3600 s |
+| CORS | `/api/**` from `http://localhost:*`, `http://127.0.0.1:*`, `http://192.168.*.*:*`; methods `GET, POST, PUT, PATCH, DELETE, OPTIONS`, headers `*`, credentials allowed, preflight cached 3600 s |
 | Cookies | none set by the API |
 | Session & storage | client-side `StorageService` (SSR-safe wrapper); `SessionResetService` clears branch-owned state on login/logout/401 (`SEC-011`, `SEC-CLIENT-002`) |
 | XSS escaping | `escapeHtml` applied to Leaflet map popups, tooltips, and `divIcon.html` (`SEC-015`, `SEC-XSS-001`) |
@@ -253,10 +255,10 @@ Open gaps tracked across `docs/security/SECURITY_CHECKLIST.md` and code inspecti
 
 ## Sources
 
-`GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/security/**`
-(`SecurityConfig`, `jwt/JwtAuthenticationFilter`, `ApiKeyAuthenticationFilter`,
+`GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/config/SecurityConfig.java`,
+`.../security/**` (`jwt/JwtAuthenticationFilter`, `ApiKeyAuthenticationFilter`,
 `jwt/JwtAuthenticationEntryPoint`, `RoleAccessDeniedHandler`, `CustomUserDetailsService`,
-`BranchAwareAuthenticationProvider`), `.../util/CurrentUserUtil.java`,
+`BranchAwareAuthenticationProvider`, `CurrentUserUtil.java`),
 `.../config/WebConfig.java`, `.../exception/GlobalExceptionHandler.java`,
 `.../controller/{AuthController,OptimizationCallbackController}.java`,
 `.../service/{SolutionService,OptimizationJobService,OptimizationCallbackService,RouteSendService,VehicleService,JobCleanupService}.java`,

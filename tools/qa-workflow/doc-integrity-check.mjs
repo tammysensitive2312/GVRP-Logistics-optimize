@@ -94,16 +94,25 @@ export function checkDocIntegrity(root, options = {}) {
       }
     }
 
-    const pumlText = readText(puml);
+    const activeIncludeLines = readText(puml)
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(line => line.length > 0 && !line.startsWith("'"));
     const baseName = path.basename(puml);
-    if (/!include\s+<C4\//i.test(pumlText)) {
+    if (activeIncludeLines.some(line => /^!include\s+<C4\//i.test(line))) {
       themeCompliantCount++;
     } else if (/^(class|er)-/i.test(baseName)) {
-      if (pumlText.includes('puml-styling.puml')) themeCompliantCount++;
-      else missingTheme.push({ puml: rel(puml), expected: '_shared/puml-styling.puml' });
+      if (activeIncludeLines.some(line => /^!include\b.*puml-styling\.puml\b/i.test(line))) {
+        themeCompliantCount++;
+      } else {
+        missingTheme.push({ puml: rel(puml), expected: '_shared/puml-styling.puml' });
+      }
     } else {
-      if (pumlText.includes('puml-flow-theme.puml')) themeCompliantCount++;
-      else missingTheme.push({ puml: rel(puml), expected: '_shared/puml-flow-theme.puml' });
+      if (activeIncludeLines.some(line => /^!include\b.*puml-flow-theme\.puml\b/i.test(line))) {
+        themeCompliantCount++;
+      } else {
+        missingTheme.push({ puml: rel(puml), expected: '_shared/puml-flow-theme.puml' });
+      }
     }
   }
 

@@ -1,0 +1,30 @@
+{
+  "revision": 9,
+  "completed": [
+    "Phase 0 (2d60ab5): Branched docs/standardize-specs from master (a4dbae0), cancelled DOC-SYSTEM-001, migrated 8 SEC-* work items to GVRP_Document/_history/, added doc-integrity-check.mjs",
+    "Phase 1 (921b0ed): Synced Level 1-2 specs (01-requirements/00..04, 02-system-design/01..05) and standardized 14 diagrams",
+    "Phase 2 (8e7e595): Synced Level 3 specs (03-basic-design/{common,D01..D09}) and standardized 22 remaining + 4 updated diagrams (42/42 compliant)",
+    "Phase 3 (91febb4): Synced Level 4 specs (04-test-design/{01-test-strategy.md,02-system-test-plan.md,system-test-cases.csv}), rewrote 164 TC-* titles to Verify..., exported --human XLSX",
+    "Phase 4: Updated GVRP_Document/README.md to master @ a4dbae0, resolved all 4 blocking defects (B1, B2, B3a, B3b) + 13 non-blocking fixes from independent gvrp-reviewer (ACCEPTED_WITH_LIMITATIONS / STRONG), re-verified all 8 gates, locked spec at rev 6, and transitioned DOC-SYNC-001 to await_user_test"
+  ],
+  "remaining": [
+    "Await explicit user acceptance of DOC-SYNC-001 handoff before recording accepted -> done"
+  ],
+  "read_next": [
+    "work-items/DOC-SYNC-001/handoff.md",
+    "work-items/DOC-SYNC-001/review.md",
+    "work-items/DOC-SYNC-001/verification.md"
+  ],
+  "blockers": [],
+  "decisions": [
+    "6 grill-me decisions locked in work-items/DOC-SYNC-001/request.md and spec_lock at rev 6",
+    "Left docs/security/SECURITY_CHECKLIST.md outside DOC-SYNC-001 scope for explicit user/planner confirmation"
+  ],
+  "processes": [],
+  "next_action": "Await actual user acceptance message for handoff hash in run.json before transitioning await_user_test -> accepted -> done",
+  "evidence": [
+    "work-items/DOC-SYNC-001/review.md",
+    "work-items/DOC-SYNC-001/verification.md",
+    "work-items/DOC-SYNC-001/handoff.md"
+  ]
+}

@@ -29,7 +29,7 @@ None. The planner sees the engine only through D04 (job progress, cancel), D05 (
 
 * **Inbound authentication (`ServiceKeyFilter`, `SEC-ENGINE-001`):** default-deny on every Engine request using
   constant-time `X-Engine-Key` comparison against `gvrp.security.inbound-key` (fail-closed if blank). Only
-  exact `GET /api/v1/optimization/health` (no query/trailing-slash/encoding variants) is exempt. Rejections
+  exact `GET /api/v1/optimization/health` (exact `request.getRequestURI()` match — rejects trailing-slash `/health/`, path-parameter `/health;x=1`, double-slash, encoding `/%68ealth`, and non-GET methods; query strings are outside `getRequestURI()`) is exempt. Rejections
   return **`401` + `0040102`** (`UNAUTHORIZED`) in the unified envelope.
 * **Outbound callbacks (`CallbackService`):** send `X-API-Key` (`entry.api-key`) to Entry API callbacks (`SEC-012`).
 * **Request & runtime ceilings (`EngineLimits`, `gvrp.limits.*`, `ef588c5`):** enforced on `POST /api/v1/optimization` before queuing (never silently clamped):
@@ -49,9 +49,9 @@ Eight endpoints under `/api/v1/optimization` (all except exact `GET /health` req
 |---|---|---|---|---|
 | POST | `/api/v1/optimization` | `EngineOptimizationRequest` | **`202`** `{external_job_id: "engine-<jobId>", status: ACCEPTED, message}` | `400` (`0040001` missing fields, missing coords, or iterations/threads outside `EngineLimits`); **`413`** (`0041301` orders/vehicles/depots/vehicleTypes above `EngineLimits`); `401` (`0040102`); `500` (`0050001`) |
 | GET | `/api/v1/optimization/{jobId}/progress` | — | `200` map | `404` (`0040402`) when absent/evicted from `JobRegistry`; `401` |
-| POST | `/api/v1/optimization/{jobId}/cancel` | — | **`202`** `{jobId, status: CANCEL_REQUESTED, message}` | `404` (`0040402`); `409` (`0040901` `RESOURCE_CONFLICT`) already finished; `401` |
+| POST | `/api/v1/optimization/{jobId}/cancel` | — | **`202`** `{jobId, status: CANCEL_REQUESTED}` | `404` (`0040402`); `409` (`0040901` `RESOURCE_CONFLICT`) already finished; `401` |
 | GET | `/api/v1/optimization/{jobId}/result` | — | `200` spooled callback payload | `404` (`0040402`) nothing spooled; `401` |
-| POST | `/api/v1/optimization/{jobId}/resend` | — | `200 {delivered: true}` | `404` (`0040402`) nothing spooled; `502` (`0050002` `BACKEND_SERVER_ERROR`) Entry did not accept; `401` |
+| POST | `/api/v1/optimization/{jobId}/resend` | — | `200 {jobId, delivered: true}` | `404` (`0040402`) nothing spooled; `502` (`0050002` `BACKEND_SERVER_ERROR`) Entry did not accept; `401` |
 | GET | `/api/v1/optimization/health` | — | `200 {status: UP, service, timestamp}` | public (exact path exemption) |
 | POST | `/api/v1/optimization/evaluate` | `RouteEvaluateRequest` | `200 RouteEvaluateResponse` | `400` (`0040001` invalid plan); `413` (`0041301` over `gvrp.evaluate.max-stops`); `401`; `500` |
 | POST | `/api/v1/optimization/legs` | `RouteLegsRequest` | `200 RouteLegsResponse` | `400` (`0040001` `< 2` or `> 1001` points); `401`; `500` |
@@ -95,7 +95,7 @@ No database. State lives in memory (`JobRegistry`), in the gzipped result spool 
 ## Sources
 
 `GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/controller/OptimizationController.java`,
-`.../security/ServiceKeyFilter.java`, `.../config/{EngineLimits,SecurityConfig,WebConfig}.java`,
+`.../security/ServiceKeyFilter.java`, `.../config/{EngineLimits,SecurityFilterConfig,WebConfig}.java`,
 `.../exception/{GlobalExceptionHandler,ErrorCode,ErrorDetail,ErrorDetails,ErrorResponse}.java`,
 `.../service/{OptimizationService,SolverDeadline,CallbackService,CallbackRetryScheduler,RouteEvaluationService,LegsService,GreenVRPCostCalculator,ResultSpool,SpoolRetentionSweeper}.java`,
 `.../clustering/KMeansClusterer.java`, `.../distance_matrix/MatrixMask.java`, `.../utils/AppConstant.java`,

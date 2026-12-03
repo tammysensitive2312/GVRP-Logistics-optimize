@@ -41,7 +41,7 @@ Six endpoints, `ROLE_PLANNER`, all branch-scoped.
 | Method | Path | Request | Success | Notes |
 |---|---|---|---|---|
 | POST | `/api/v1/orders` | `OrderInputDTO` (group `OnCreate`) | `200 OrderDTO` | geocodes when coordinates are absent |
-| GET | `/api/v1/orders` | `page=0`, `size=10`, `date`, `status`, `search` | `200 PageResponse<OrderDTO>` | `PaginationUtils` enforces `page >= 0`, `1 <= size <= 25 000` (`400 0040002`); ordered by `id` descending |
+| GET | `/api/v1/orders` | `page=0`, `size=10`, `date`, `status`, `search` | `200 PageResponse<OrderDTO>` | `PaginationUtils` enforces `page >= 0`, `1 <= size <= 25 000` (`400 0040002`); ordered by `created_at` descending, then `id` descending |
 | GET | `/api/v1/orders/{orderId}` | — | `200 OrderDTO` | foreign/unknown ID returns `404` (`0040402`) |
 | PUT | `/api/v1/orders/{orderId}` | `OrderInputDTO` (group `OnUpdate`) | `200 OrderDTO` | full replacement of editable fields; branch lookup runs before geocoding |
 | POST | `/api/v1/orders/import` | `multipart/form-data`, `@ModelAttribute OrderImportRequest` | `200 ImportResultDTO` | `FileValidationUtils` + `SEC-LOW-001` ceilings; see §4 |
@@ -81,7 +81,7 @@ On **update**, `validateBusinessLogic` and the branch-scoped lookup (`findByIdAn
 
 `search` matches `order_code`, `customer_name` and `address` case-insensitively via repository query.
 Filters are applied in SQL/JPQL so totals and pages stay consistent. An unparseable `date` (`yyyy-MM-dd`)
-or unknown `status` produces `400` (`0040005` / `0040001`), and out-of-range `page` or `size`
+or unknown `status` produces `400` + `0040001` (`DataInvalidException`, `field: date` / `field: status`), and out-of-range `page` or `size`
 (`page < 0`, `size < 1`, or `size > 25 000`) answers `400` + `0040002` (`PaginationUtils`).
 
 ---
@@ -111,20 +111,20 @@ or unknown `status` produces `400` (`0040005` / `0040001`), and out-of-range `pa
 
 ## 4. Import (`OrderImportService` & `FileValidationUtils`)
 
-`POST /api/v1/orders/import`, `multipart/form-data`, bound with `@ModelAttribute`.
+`POST /api/v1/orders/import`, `multipart/form-data`, bound with `@ModelAttribute OrderImportRequest` (Spring DataBinder requires Java `camelCase` form field names, not Jackson `snake_case`).
 
 | Form field | Meaning |
 |---|---|
-| `delivery_date` | required (`@NotNull`); applied to every row that has none |
-| `service_time` | applied to every row that has none |
+| `deliveryDate` | required (`@NotNull`); applied to every row that has none |
+| `serviceTime` | applied to every row that has none |
 | `file` | a `.csv` **or `.json`** file (`<= 10 MB` checked by `FileValidationUtils`) |
-| `text_data` | pasted rows, mutually exclusive with `file` |
-| `overwrite_existing` | when true, a matching `order_code` is updated instead of skipped |
-| `skip_validation_errors` | when true, valid rows are saved and invalid rows are returned in `errors[]` |
+| `textData` | pasted rows, mutually exclusive with `file` |
+| `overwriteExisting` | when true, a matching `order_code` is updated instead of skipped |
+| `skipValidationErrors` | when true, valid rows are saved and invalid rows are returned in `errors[]` |
 
 Input & format validation:
 
-* Sending both `file` and `text_data`, or neither, fails with `400` + `0040002` (`field: file`). (Dead `case 4` debug branch exists in code, unreachable because `getChoice()` only returns `0…3`.)
+* Sending both `file` and `textData`, or neither, fails with `400` + `0040002` (`field: file`). (Dead `case 4` debug branch exists in code, unreachable because `getChoice()` only returns `0…3`.)
 * Only `.csv`, `.json`, and pasted text are supported (no `.xlsx`, matching BR-025). Any other file extension rejects with `400` + `0040002` (`field: file`; note the error message string in code is currently Vietnamese: *"Định dạng file không hỗ trợ (chỉ CSV/JSON)."*).
 * Upload size ceiling: **`10 MB`** (`FileValidationUtils`, `400` + `0040003`).
 
@@ -137,11 +137,11 @@ Pre-geocode & pre-write ceilings (`SEC-LOW-001`, `PR #51`):
 
 Row processing once within ceilings:
 
-1. fill `service_time` and `delivery_date` from the request when absent;
+1. fill `serviceTime` and `deliveryDate` from the request when absent;
 2. geocode the address sequentially when coordinates are missing;
 3. bean-validate with `OnCreate` (first violation reported);
 4. check `OrderImportService.validateBusinessLogic` (address/coords + time windows);
-5. if `errors` is non-empty and `!skip_validation_errors`, return `200 ImportResultDTO` (`success: false`, `imported_count: 0`, `requires_confirmation: false`) without writing anything;
+5. if `errors` is non-empty and `!skipValidationErrors`, return `200 ImportResultDTO` (`success: false`, `imported_count: 0`, `requires_confirmation: false`) without writing anything;
 6. otherwise persist (insert or overwrite by `(branch_id, order_code)`).
 
 ---
@@ -171,8 +171,8 @@ order deletion — `02-system-design/05-data-architecture.md` §3.5). Status tra
 
 `GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/controller/OrderController.java`,
 `.../service/orders/{OrderService,OrderStatusTransitionService,OrderImportService}.java`,
-`.../service/integration/file/{CsvFileParser,JsonFileParser,TextDataParser}.java`,
-`.../util/{FileValidationUtils,PaginationUtils,AppConstant}.java`,
+`.../service/integration/file/{CsvFileParser,JsonFileParser,TextDataParser,FileValidationUtils}.java`,
+`.../util/{PaginationUtils,AppConstant}.java`,
 `.../service/GeocodingService.java`, `.../mapper/OrderMapper.java`,
 `.../dto/request/{OrderInputDTO,OrderImportRequest,BulkUpdateOrderStatusRequest}.java`,
 `.../dto/response/{OrderDTO,ImportResultDTO,ImportError,BulkUpdateOrderStatusResponse}.java`,

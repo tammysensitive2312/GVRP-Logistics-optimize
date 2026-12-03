@@ -5,7 +5,17 @@
   "type": "behavior_change",
   "profile": "full",
   "qa_tier": "targeted",
-  "domains": ["D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09"],
+  "domains": [
+    "D01",
+    "D02",
+    "D03",
+    "D04",
+    "D05",
+    "D06",
+    "D07",
+    "D08",
+    "D09"
+  ],
   "affected_paths": [
     "GVRP_Document/README.md",
     "GVRP_Document/01-requirements",
@@ -108,21 +118,39 @@
     ]
   },
   "spec_lock": {
-    "spec_sha256": null,
-    "locked_at_revision": null,
+    "spec_sha256": "497fdee492258b1cd784989ebd207df76be5728c2074bccd3cffe32ba8eee90d",
+    "locked_at_revision": 6,
     "change_approvals": []
   },
   "impact": {
-    "affected_apis": ["D01-D09 documented contracts (docs only)"],
+    "affected_apis": [
+      "D01-D09 documented contracts (docs only)"
+    ],
     "db_migration": "none",
-    "dependencies": ["DOC-SYSTEM-001", "SEC-AUDIT-001", "SEC-ENGINE-001"],
+    "dependencies": [
+      "DOC-SYSTEM-001",
+      "SEC-AUDIT-001",
+      "SEC-ENGINE-001"
+    ],
     "integration_group": "documentation-baseline"
   },
   "implementation": {
-    "status": "in_progress",
+    "status": "completed",
     "commit": null,
-    "basic_test_evidence": [],
-    "linked_test_cases": ["TC-D01-005", "TC-D08-012", "ST-SEC-014", "ST-LIM-006"]
+    "basic_test_evidence": [
+      "doc-integrity-check.mjs --strict-themes PASS (48 md, 42/42 SVGs, 42/42 theme-compliant, 0 broken links, 0 unknown UCs)",
+      "coverage-audit.mjs PASS (48/48 UCs, 136/136 TC links resolved, 0 broken)",
+      "build_test_cases.py --validate-only & --human PASS (164 TC, 54 ST) + test_build_test_cases.py 3/3 OK",
+      "node --test qa-workflow & feature-workflow 24/24 PASS",
+      "check-secrets.mjs OK (5 tracked config files)",
+      "Independent gvrp-reviewer re-verification ACCEPTED_WITH_LIMITATIONS (STRONG)"
+    ],
+    "linked_test_cases": [
+      "TC-D01-005",
+      "TC-D08-012",
+      "ST-SEC-014",
+      "ST-LIM-006"
+    ]
   },
   "qa": {
     "status": "pending",

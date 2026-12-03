@@ -11,7 +11,7 @@ database "MySQL" as DB
 title D06 S-1 Send a route to a driver (SEC-018)
 
 Planner -> UI: pick revision, route, driver
-UI -> API: POST /api/v1/routes/{id}/send\n{solutionId, driverUserId}
+UI -> API: POST /api/v1/routes/{id}/send\n{solution_id, driver_user_id}
 API -> SVC: sendRoute(routeId, request)
 
 SVC -> DB: find solution (branch-scoped) &\ncheck route membership BEFORE lock (SEC-018)
@@ -31,7 +31,7 @@ else solution & membership verified
         SVC --> API: 422 LEZ_MIXED_DATES
       else one date
         SVC -> LEZ: currentFor(solution)
-        opt branch has zones
+        group single-date LEZ & leg check (runs even with 0 zones)
           opt any leg lacks stored geometry
             SVC -> ENGINE: POST /api/v1/optimization/legs\n(header: X-Engine-Key)
             alt engine unreachable / 401 / 5xx

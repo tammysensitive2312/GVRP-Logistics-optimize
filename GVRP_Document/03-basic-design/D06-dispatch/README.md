@@ -68,11 +68,7 @@ Besides the URL rule (`/api/v1/driver/**` → `ROLE_DRIVER`), `RouteSendService`
 3. **Driver verification:** load `driverUserId` and require `role == DRIVER`, `enabled == true`, and matching
    `branchId` — missing, foreign, or ineligible drivers all throw identical **`404` + `0040402`**
    (`ResourceNotFoundException`, BR-053, `SEC-018`).
-4. **LEZ guard (BR-079):** several delivery dates → `422` `LEZ_MIXED_DATES`; when the branch has zones and a
-   leg has no stored geometry, Entry calls Engine `POST /api/v1/optimization/legs` carrying `X-Engine-Key`
-   (engine down / `401` / 5xx → **`502`**, fail-closed, BR-056), checks and certifies the route against
-   **current** branch rules, and throws `422` naming violation code, stop position, and zone on violations
-   (verdict and fetched legs commit due to `noRollbackFor`, no send row created).
+4. **LEZ guard (BR-079):** several delivery dates → `422` `LEZ_MIXED_DATES`; for any single-date solution (`currentFor(solution)` is non-null even when the branch has zero zones), whenever a leg lacks stored geometry/instructions, Entry calls Engine `POST /api/v1/optimization/legs` carrying `X-Engine-Key` (engine down / `401` / 5xx → **`502`**, fail-closed, BR-056), checks and certifies the route against **current** branch rules, and throws `422` naming violation code, stop position, and zone on violations (verdict and fetched legs commit due to `noRollbackFor`, no send row created).
 5. **Flip & insert:** flip existing `CURRENT` sends of the route to `SUPERSEDED`, `saveAndFlush` new `CURRENT`
    send, re-count `CURRENT` sends; count != 1 → `409` (`RevisionConflictException`, latest send ID, BR-054,
    BR-055; see open defect `#52`).

@@ -73,7 +73,7 @@ Because the job row is already committed as `PENDING` when dispatch runs, a proc
 
 ### I-2 Progress
 
-`GET {engine}/optimization/{jobId}/progress` (with `X-Engine-Key`) → `{job_id, percent, message, phase, ...}` from the
+`GET {engine}/optimization/{jobId}/progress` (with `X-Engine-Key`) → `{jobId, status, phase, percent, ...}` from the
 engine's in-memory `JobRegistry`.
 
 | Outcome | Entry behaviour |

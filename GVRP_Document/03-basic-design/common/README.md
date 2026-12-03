@@ -99,7 +99,7 @@ Following the unified error standardization (`PR #50`), **both** Entry API and E
 |---|---|---|
 | `code` | always | one of the `ErrorCode` tokens (table below) |
 | `message` | always | English sentence; neutral message for malformed bodies (`SEC-019`) |
-| `resource` | when applicable (e.g. `0040402`) | logical resource name: `orders`, `solutions`, `branches`, `pareto_candidates`, `vehicle`, `fleet`, `depot`, `vehicle_type`, … |
+| `resource` | when applicable (e.g. `0040402`) | logical resource name: `orders`, `solutions`, `branches`, `pareto_candidates`, `vehicles`, `fleets`, `depots`, `types` (`AppConstant`), `Driver` (`RouteSendService`), … |
 | `field` | only for field-level validation/type errors | see §2 for bean-validation naming |
 
 `ErrorDetail` uses `@JsonInclude(NON_NULL)`, so absent optional keys are omitted rather than serialised as `null`. Empty `errors[]` arrays are never emitted.
@@ -111,7 +111,7 @@ Following the unified error standardization (`PR #50`), **both** Entry API and E
 | `0040001` | Invalid data validation. | bean validation failure, malformed body (`SEC-019`), import ceilings (`SEC-LOW-001`), callback ownership mismatch (`SEC-013`) |
 | `0040002` | Unsupported value. | enum/option outside accepted set, pagination/limit out of range, `ConstraintViolationException`, `IllegalArgumentException` |
 | `0040003` | File size exceed limit. | import file exceeds `10 MB` (`FileValidationUtils`) |
-| `0040004` | Empty required field. | missing required servlet request parameter |
+| `0040004` | Empty required field. | missing required servlet request parameter or empty uploaded file (`FileValidationUtils`) |
 | `0040005` | Invalid value type. | path/query parameter type mismatch (`MethodArgumentTypeMismatchException`) |
 | `0040101` | Incorrect login information. | `BadCredentialsException`, `AccountStatusException`, or missing user row after auth |
 | `0040102` | Unauthorized. | missing/invalid JWT or missing `X-API-Key` (`JwtAuthenticationEntryPoint`), or invalid Engine `X-Engine-Key` (`ServiceKeyFilter`) |
@@ -122,7 +122,7 @@ Following the unified error standardization (`PR #50`), **both** Entry API and E
 | `0040901` | Resource conflict. | duplicate plate, wrong entity state, stale revision base, LEZ conflict (`ResourceConflictException`, `RevisionConflictException`) |
 | `0040902` | Invalid order status transition. | order status machine violation |
 | `0040903` | Branch reached job limit. | branch already has 3 active (`PENDING` + `PROCESSING`) jobs |
-| `0041301` | Payload too large. | Engine `EngineLimits` exceeded (`maxOrders=25000`, `maxVehicles=5000`, `maxDepots=500`, `maxVehicleTypes=500`) |
+| `0041301` | Payload too large. | Engine `EngineLimits` exceeded (`maxOrders=25000`, `maxVehicles=5000`, `maxDepots=500`, `maxVehicleTypes=500`) or `gvrp.evaluate.max-stops` (`200`) |
 | `0041501` | Unsupported media type. | wrong `Content-Type` |
 | `0042201` | Route plan violates hard constraints. | infeasible/violating plan on save (`UnprocessablePlanException`) |
 | `0050001` | Internal server error. | unexpected failure; also used on `503` (`JobNotReadyException`) |
@@ -139,7 +139,7 @@ Engine `ErrorCode` defines the 12 codes used by Engine (`0040001`, `0040002`, `0
 
 | Exception thrown | HTTP status | `code` in body | Notes |
 |---|---|---|---|
-| `DataInvalidException` | `400` | detail code (usually `0040001`, `0040002`, `0040003`, `0040903`, `0050002`) | explicit service-built `ErrorDetail` list |
+| `DataInvalidException` | `400` | detail code (usually `0040001`, `0040002`, `0040003`, `0040004`, `0040903`, `0041301`, `0050002`) | explicit service-built `ErrorDetail` list |
 | `MethodArgumentNotValidException` | `400` | `0040001` | one detail per violated bean constraint |
 | `HttpMessageNotReadableException` | `400` | `0040001` | fixed neutral message `"Malformed request body."` (`SEC-019`) |
 | `MethodArgumentTypeMismatchException` | `400` | `0040005` | parameter `field` included; input value never echoed/logged |
@@ -232,7 +232,8 @@ The 2026-10-30 local baseline probe (`target/classes`, schema `validate`) predat
 `ForbiddenException`, `ResourceNotFoundException`, `ResourceConflictException`, `CallbackRejectedException`,
 `UnprocessablePlanException`, `RevisionConflictException`, `EngineUnavailableException`, `JobNotReadyException`),
 `.../util/{ErrorCode,PaginationUtils,AppConstant}.java`,
-`.../security/{JwtAuthenticationEntryPoint,ApiKeyAuthenticationFilter,RoleAccessDeniedHandler}.java`,
+`.../security/{ApiKeyAuthenticationFilter,RoleAccessDeniedHandler}.java`,
+`.../security/jwt/JwtAuthenticationEntryPoint.java`,
 `.../config/SecurityConfig.java`, `.../dto/response/PageResponse.java`,
 `GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/{exception,security,config}/**`,
 `GVRP_Entry_client_v2/src/environments/environment.ts`, `GVRP_Entry_client_v2/proxy.conf.json`.

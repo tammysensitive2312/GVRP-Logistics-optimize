@@ -12,15 +12,17 @@ claim that the optimisation or emission model is scientifically validated (see `
 
 | Item | Value |
 |---|---|
-| `git log -1 --oneline` | `c52bb17 feat(UX-LEZ-001): zone drawing, rule help and presets, expandable route sections` |
-| Branches containing `HEAD` | `master` |
-| Documentation branch | `docs/system-design-001` (created from that commit; nothing committed) |
-| Inspection date | 2026-10-29 (+07:00) |
-| Scope | documentation only; no source, test or build file was changed |
+| `git log -1 --oneline` (code baseline on `master`) | `a4dbae0 Merge chore/qa-harness-workflow into master` (synced across `c52bb17..a4dbae0`, 23 production commits) |
+| Branches containing `HEAD` | `master` (product baseline); documentation standardized on `docs/standardize-specs` (`work-items/DOC-SYNC-001`, superseding `DOC-SYSTEM-001`) |
+| Inspection date | 2026-12-03 (+07:00) |
+| Scope | documentation and QA doc-integrity tooling (`GVRP_Document/**`, `tools/qa-workflow/doc-integrity-check*.mjs`); no product source, existing automated test, or build file was changed |
 
 Sources used: `GVRP_Entry_API/src/main/java/**`, `GVRP_Entry_API/src/main/resources/database/**`,
-`GVRP_Engine_API/src/main/java/**`, `GVRP_Entry_client_v2/src/app/**`, plus the accepted decisions of
-the closed work items listed in `_history/work-item-index.md`.
+`GVRP_Entry_API/src/main/resources/{application.properties,application-local.properties.example}`,
+`GVRP_Engine_API/src/main/java/**`,
+`GVRP_Engine_API/src/main/resources/{application.properties,application-local.properties.example}`,
+`GVRP_Entry_client_v2/src/app/**`, `tools/system-test/**`, `docs/security/SECURITY_CHECKLIST.md`, plus
+the accepted decisions of the closed work items listed in `_history/work-item-index.md`.
 
 ## Levels
 
@@ -40,6 +42,7 @@ the closed work items listed in `_history/work-item-index.md`.
 | `UC-Dxx-nn` | Use case | `UC-D03-02` |
 | `BR-nnn` | Business rule | `BR-012` |
 | `TC-Dxx-nnn` | Test case | `TC-D07-003` |
+| `ST-<CAT>-nnn` | System test case (`E2E`, `SEC`, `RES`, `LIM`) | `ST-SEC-014` |
 | `METHOD /path` | API row reference | `POST /api/v1/jobs/plan` |
 | `ASSUMPTION:` | Statement not verified against the code | inline marker |
 
@@ -75,13 +78,21 @@ java "-Djava.awt.headless=true" -jar .agents/skills/architecture-diagrams/.temp/
 `-Djava.awt.headless=true` is required (the JAR otherwise takes foreground focus on some systems).
 Quote it in PowerShell, which otherwise splits the argument at the `=`.
 
-PlantUML resolves `!include` relative to the including file; the shared styling file is
-`_shared/puml-styling.puml`, included as `!include ../../_shared/puml-styling.puml` from a
-`<level>/diagrams/` folder and as `!include ../../../_shared/puml-styling.puml` from a
-`03-basic-design/<domain>/diagrams/` folder.
+PlantUML resolves `!include` relative to the including file; shared theme files live under `_shared/`
+(included via `../../_shared/...` from `<level>/diagrams/` or `../../../_shared/...` from
+`03-basic-design/<domain>/diagrams/`):
+
+- `_shared/puml-styling.puml` — class and ER diagrams (`class-*.puml`, `er-*.puml`)
+- `_shared/puml-flow-theme.puml` — sequence, state, activity, deployment, component, and use-case diagrams
+- C4 diagrams (`c4-*.puml`) retain C4-PlantUML stdlib `!include <C4/...>` directives
 
 Diagrams are written per `.agents/skills/architecture-diagrams/SKILL.md`: one purpose per diagram,
-descriptive file names, generated SVGs committed next to their source.
+descriptive file names, generated SVGs committed next to their source. Verify diagram rendering, SVG
+health, links, UCs, and 100% theme compliance with:
+
+```powershell
+node tools/qa-workflow/doc-integrity-check.mjs --strict-themes
+```
 
 ## Conventions
 

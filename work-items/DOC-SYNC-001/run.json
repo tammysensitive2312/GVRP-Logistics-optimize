@@ -15,8 +15,8 @@
     "tools/qa-workflow"
   ],
   "graphHash": "dd102f16a0bb44c675032aab0813a841f1b446ea1fa8d99958fa094d0e8de614",
-  "state": "discover",
-  "revision": 5,
+  "state": "await_user_test",
+  "revision": 10,
   "history": [
     {
       "revision": 1,
@@ -836,60 +836,318 @@
           "tools/qa-workflow/validate-work-item.test.mjs": "103c5a2e1cfea77047cc7c1e989a9150f56a61b55f03bef3be269a07c7e43b0d"
         }
       }
+    },
+    {
+      "revision": 6,
+      "from": "discover",
+      "event": "ready",
+      "to": "design",
+      "evidence": {
+        "context": {
+          "path": "work-items/DOC-SYNC-001/context.md",
+          "sha256": "8f098213aae70ffedcd10a8795e409e3924ae33e33a110547f958e1bdf9c4b45"
+        }
+      },
+      "snapshot": "c59d94be78ac21ce1f53995cb930921a7f1d0b2cc9d93ce59330afa807d1ed0e",
+      "time": "2026-12-03T06:45:16.883Z"
+    },
+    {
+      "revision": 7,
+      "from": "design",
+      "event": "ready",
+      "to": "implement",
+      "evidence": {
+        "design": {
+          "path": "work-items/DOC-SYNC-001/design.md",
+          "sha256": "41be9e762625c6c6cd47928fa1179b8ad5424c87ed5dbd74756795e6f54e7d30"
+        },
+        "traceability": {
+          "path": "work-items/DOC-SYNC-001/traceability.md",
+          "sha256": "ca9e0c3cb798aaf11f27449d4ccc105fc028c07c7869451559bbc5385dffa876"
+        }
+      },
+      "snapshot": "c59d94be78ac21ce1f53995cb930921a7f1d0b2cc9d93ce59330afa807d1ed0e",
+      "time": "2026-12-03T06:45:17.200Z"
+    },
+    {
+      "revision": 8,
+      "from": "implement",
+      "event": "ready",
+      "to": "verify",
+      "evidence": {
+        "implementation": {
+          "path": "work-items/DOC-SYNC-001/implementation.md",
+          "sha256": "9d8882a08e9596427e72483d7c32dd0e1f189f98ee7f9e9df19e7c51babc223d"
+        }
+      },
+      "snapshot": "c59d94be78ac21ce1f53995cb930921a7f1d0b2cc9d93ce59330afa807d1ed0e",
+      "time": "2026-12-03T06:45:17.346Z"
+    },
+    {
+      "revision": 9,
+      "from": "verify",
+      "event": "pass",
+      "to": "await_user_test",
+      "evidence": {
+        "verification": {
+          "path": "work-items/DOC-SYNC-001/verification.md",
+          "sha256": "f90cb9e577745f0d4adac1d3c9d553f183e21068932c19153a173b6cede1714f"
+        },
+        "handoff": {
+          "path": "work-items/DOC-SYNC-001/handoff.md",
+          "sha256": "c50bd14544c84a8b31e478cbcb67b4a572963183118dd87f87fd5daf5f154e23"
+        }
+      },
+      "snapshot": "c59d94be78ac21ce1f53995cb930921a7f1d0b2cc9d93ce59330afa807d1ed0e",
+      "time": "2026-12-03T06:45:17.505Z"
+    },
+    {
+      "revision": 10,
+      "event": "checkpoint",
+      "from": "await_user_test",
+      "to": "await_user_test",
+      "time": "2026-12-03T06:45:17.619Z",
+      "checkpoint": {
+        "state": "await_user_test",
+        "revision": 10,
+        "time": "2026-12-03T06:45:17.619Z",
+        "completed": [
+          "Phase 0 (2d60ab5): Branched docs/standardize-specs from master (a4dbae0), cancelled DOC-SYSTEM-001, migrated 8 SEC-* work items to GVRP_Document/_history/, added doc-integrity-check.mjs",
+          "Phase 1 (921b0ed): Synced Level 1-2 specs (01-requirements/00..04, 02-system-design/01..05) and standardized 14 diagrams",
+          "Phase 2 (8e7e595): Synced Level 3 specs (03-basic-design/{common,D01..D09}) and standardized 22 remaining + 4 updated diagrams (42/42 compliant)",
+          "Phase 3 (91febb4): Synced Level 4 specs (04-test-design/{01-test-strategy.md,02-system-test-plan.md,system-test-cases.csv}), rewrote 164 TC-* titles to Verify..., exported --human XLSX",
+          "Phase 4: Updated GVRP_Document/README.md to master @ a4dbae0, resolved all 4 blocking defects (B1, B2, B3a, B3b) + 13 non-blocking fixes from independent gvrp-reviewer (ACCEPTED_WITH_LIMITATIONS / STRONG), re-verified all 8 gates, locked spec at rev 6, and transitioned DOC-SYNC-001 to await_user_test"
+        ],
+        "remaining": [
+          "Await explicit user acceptance of DOC-SYNC-001 handoff before recording accepted -> done"
+        ],
+        "read_next": [
+          "work-items/DOC-SYNC-001/handoff.md",
+          "work-items/DOC-SYNC-001/review.md",
+          "work-items/DOC-SYNC-001/verification.md"
+        ],
+        "blockers": [],
+        "decisions": [
+          "6 grill-me decisions locked in work-items/DOC-SYNC-001/request.md and spec_lock at rev 6",
+          "Left docs/security/SECURITY_CHECKLIST.md outside DOC-SYNC-001 scope for explicit user/planner confirmation"
+        ],
+        "processes": [],
+        "next_action": "Await actual user acceptance message for handoff hash in run.json before transitioning await_user_test -> accepted -> done",
+        "evidence": [
+          {
+            "path": "work-items/DOC-SYNC-001/review.md",
+            "sha256": "c507e2ef9e0a91563909aa2b325a2727ae5cec6dd75b6d2911f8e9f19f6d22c1"
+          },
+          {
+            "path": "work-items/DOC-SYNC-001/verification.md",
+            "sha256": "f90cb9e577745f0d4adac1d3c9d553f183e21068932c19153a173b6cede1714f"
+          },
+          {
+            "path": "work-items/DOC-SYNC-001/handoff.md",
+            "sha256": "c50bd14544c84a8b31e478cbcb67b4a572963183118dd87f87fd5daf5f154e23"
+          }
+        ],
+        "files": {
+          "GVRP_Document/README.md": "81dee86524a2a879ab8aa19653c30ee1720b00906d2294609668330651b1706a",
+          "GVRP_Document/01-requirements/00-system-overview.md": "76f9af63a14c8512546bcf70c085f7a858c4f07ef9459e6d51f25f597669c03d",
+          "GVRP_Document/01-requirements/01-actors-and-roles.md": "8ce3fe353373a504b86aebfb80fc774cb192dfa1196e79f48cd61acfc3ca4fc8",
+          "GVRP_Document/01-requirements/02-use-case-catalogue.md": "50debd9867d2075ab5c1c52d9be3825bdb3115db627720c008f835969e44ef15",
+          "GVRP_Document/01-requirements/03-business-rules.md": "ecaec5326520c5809852590f547255307be36aaf25350bab735fca4cf301ccfa",
+          "GVRP_Document/01-requirements/04-non-functional.md": "22c9c488fa5f3a77d1ab1aad7acfc591254233c837b5c77e506c6c82c5eb454b",
+          "GVRP_Document/01-requirements/diagrams/use-case-D01.puml": "0eac3e1f3261a7f22fc78766486f50a4d6c84dd63b15b9b485e8b9457ed56475",
+          "GVRP_Document/01-requirements/diagrams/use-case-D01.svg": "548a6c80b2d87a3bcb02c8f70b45ad6ea9e8ab37bedc3de5a3a16532e8c53f91",
+          "GVRP_Document/01-requirements/diagrams/use-case-D02.puml": "830a69e6e6589f625ce430cfae446755964ddf1ecda797b5828e32435f526e1c",
+          "GVRP_Document/01-requirements/diagrams/use-case-D02.svg": "bbae603625292c2e64188312fb75cd1c46549a4c73155f692e159b535575328f",
+          "GVRP_Document/01-requirements/diagrams/use-case-D03.puml": "eb064b336678dcf9b5d6d1e9641618264b4b0f4cb736d20096f2ca029fa7ccab",
+          "GVRP_Document/01-requirements/diagrams/use-case-D03.svg": "49ad8818c609eea8dc74dce617e63195fb736e8721e07a5cb3560a18a746f051",
+          "GVRP_Document/01-requirements/diagrams/use-case-D04.puml": "b0b5164a0ae0008d0b668d5ae110902da310941c82bbb6546dfbb1d1c4474a2a",
+          "GVRP_Document/01-requirements/diagrams/use-case-D04.svg": "90d1487747d7b9bd8bc55fb201398b585218f19ae45eed1a60d2aa25df7d1787",
+          "GVRP_Document/01-requirements/diagrams/use-case-D05.puml": "29bdbe72839c555ca10c0fbd285d4d065306d36c6c841392423cda971bf985b2",
+          "GVRP_Document/01-requirements/diagrams/use-case-D05.svg": "5b25cf3c9fdcdd2a37e73786bd013cfbd7e81abf1b4318b59fb8c1adae6a36dd",
+          "GVRP_Document/01-requirements/diagrams/use-case-D06.puml": "fa79bbb5fa61b30815435c5ea443156b3f05875d4873501595940630b950ca66",
+          "GVRP_Document/01-requirements/diagrams/use-case-D06.svg": "f4f7f82568164122e23d462ac0ade021681080a6137a75e4cde53e2c3ddd3fd1",
+          "GVRP_Document/01-requirements/diagrams/use-case-D07.puml": "2ad181502cb05cc1576045ae6afdee4f5053d7393964dde736b3b180fa4b68f1",
+          "GVRP_Document/01-requirements/diagrams/use-case-D07.svg": "9f6da1487dae7bde90f016ef86f14b5fad71b2fba9663ece2f19ec057d0a1cf4",
+          "GVRP_Document/01-requirements/diagrams/use-case-D08.puml": "87b954d93bb291f194d08e8470ea30dbaf38baf53f1f363f9c2ad88e5e7c6c47",
+          "GVRP_Document/01-requirements/diagrams/use-case-D08.svg": "320e16524dad288eaece142c0cf442a7f2db2e4ee17875fec15e123bb23c10bf",
+          "GVRP_Document/01-requirements/diagrams/use-case-D09.puml": "94397d743fb3654eab6772c60156a662e84b6850fe9db56492bbcf61d0bc7c3e",
+          "GVRP_Document/01-requirements/diagrams/use-case-D09.svg": "527fd126a4fd4f57ce0e56713b83dd45aa7f75c912e1444282897fe99c30ec7b",
+          "GVRP_Document/02-system-design/01-context-and-containers.md": "8c3fcfc2fc14bfed172f0ae6451fe927bf13c8197d7b959da72b710a35d7a651",
+          "GVRP_Document/02-system-design/02-deployment.md": "79d1170ba68a0c246ca5f0b6d46da7f7cf309e095951b2ea449a494bd0baa6fd",
+          "GVRP_Document/02-system-design/03-integration.md": "ccf705318bd65efe10841766dcb592cd4eac9116be1ada0c23f5aab44732175a",
+          "GVRP_Document/02-system-design/04-security-and-tenancy.md": "2984d8c4ae5d89031b392d0eadd190b442516357ac40e6253190305318601454",
+          "GVRP_Document/02-system-design/05-data-architecture.md": "8e52d7d8b09b12d1639287847c9e7c70dcd043a4471b081ed7df41d1452c0e70",
+          "GVRP_Document/02-system-design/diagrams/c4-container.puml": "740c70c14b9a33e530ee516ab314fcdd4d131d42fa1cbf6593db47795371401e",
+          "GVRP_Document/02-system-design/diagrams/c4-container.svg": "fd2ef66d3253e26e85d5c46d590c76bbaf626e3884465f560ea368b85c7f5aa1",
+          "GVRP_Document/02-system-design/diagrams/c4-context.puml": "982777889c9885aa6e685852d733c7fe23c695213ec4e897ae7f5430ea75eabc",
+          "GVRP_Document/02-system-design/diagrams/c4-context.svg": "faf8c9e8db3c8cac75f9eb37abf93e708bc50d345f2e7e8e257cf2ff068b23de",
+          "GVRP_Document/02-system-design/diagrams/deployment.puml": "195c902217af5f7049854e4bb6a9829d7f531d1959957702249baa313ea67b57",
+          "GVRP_Document/02-system-design/diagrams/deployment.svg": "6d840e10e009866b81d815ca89da795f7a6ac90d409aa39a870148708c519f6c",
+          "GVRP_Document/02-system-design/diagrams/er-model.puml": "5cc4ac47d0d15d83410ca3d947ac34b2c22e2c406cb2f29cbc71f7735a06c1cd",
+          "GVRP_Document/02-system-design/diagrams/er-model.svg": "b8f3e20339a1982c74fd4dbcb133e99867443a36b6953bd600ae636198ab31b5",
+          "GVRP_Document/02-system-design/diagrams/sequence-auth.puml": "19b3bf3d106585043f3ac95b5163e163274a5929fd24472657b5ffd9dabebf89",
+          "GVRP_Document/02-system-design/diagrams/sequence-auth.svg": "402647f03d93859b4e15fb43fa49344cb8e748157940f009f4a2f1a2f5307b1a",
+          "GVRP_Document/02-system-design/diagrams/sequence-dispatch-callback.puml": "de7e3b413a782d0bfe6810875200129cc0550f7fc001274233c999171a6f4bf8",
+          "GVRP_Document/02-system-design/diagrams/sequence-dispatch-callback.svg": "9ad8f591848fa1521b1c39a2029975433d492f629dcf14335619ca93d4e456e6",
+          "GVRP_Document/03-basic-design/D01-auth/README.md": "7d7b24269bfb7f1684b022bef7b055a7da57dee99cc5b08002c70e4a56d8d2d8",
+          "GVRP_Document/03-basic-design/D01-auth/diagrams/class-auth.puml": "d7d8c55d9cfa114112ffcf5d451cb8e9434c064b79a77f9f01d140e0452a18d5",
+          "GVRP_Document/03-basic-design/D01-auth/diagrams/class-auth.svg": "276a1b162baceb3d0613e3f55ab1592aafc1e79c44a614561c0774950fc11fb6",
+          "GVRP_Document/03-basic-design/D01-auth/diagrams/sequence-login.puml": "dd89cac3c64037cd22075e562722e689fd6038f07fb29d3338017be0099865e8",
+          "GVRP_Document/03-basic-design/D01-auth/diagrams/sequence-login.svg": "e998c277d5dc886ed8ef8cf93b6c70f43aedc8f88b701516c832211e156955af",
+          "GVRP_Document/03-basic-design/D02-master-data/README.md": "29d70b68f09c1f33f9d3266e50070ece19c346e225c138de125d4a29a5d0d767",
+          "GVRP_Document/03-basic-design/D02-master-data/diagrams/class-master-data.puml": "6998f8eb96155bb69a4ebf867075effe0509530b9da09ed8c62ccd494333d30f",
+          "GVRP_Document/03-basic-design/D02-master-data/diagrams/class-master-data.svg": "ea55d4af2aadd45101c90f7d8f94f2dcbde347f2200901fc5b239f58926bbb79",
+          "GVRP_Document/03-basic-design/D02-master-data/diagrams/sequence-vehicle-create.puml": "b85e74122fc02efa65940341fe8262b596b0959904ae12645edfbf9578c5c84b",
+          "GVRP_Document/03-basic-design/D02-master-data/diagrams/sequence-vehicle-create.svg": "19455719798bfdc0bddcc2f1c7358e46691e31e04cdfaf1fe80486ec1ad7ea32",
+          "GVRP_Document/03-basic-design/D03-orders/README.md": "1828ce1279958af4584638a412944466785c4d6a9ba64d451233b4d995bba913",
+          "GVRP_Document/03-basic-design/D03-orders/diagrams/sequence-order-import.puml": "26a62bd7ff2abb9105b73aaaeb28a142c4eb180c1b82783709223e021ce5fe1f",
+          "GVRP_Document/03-basic-design/D03-orders/diagrams/sequence-order-import.svg": "291af595b96a58978bd09b1f6dd323c939a4d226ae48484563ea267bd27e3b07",
+          "GVRP_Document/03-basic-design/D03-orders/diagrams/state-order-status.puml": "ef3181bc6bee3fb31d44d9ca94fcfcd3cc7aab99328303b7672732a92c091792",
+          "GVRP_Document/03-basic-design/D03-orders/diagrams/state-order-status.svg": "1455a4c8f6b62ee71a38ac3816530130620f1baecafac6eb61eb895e75e4cf82",
+          "GVRP_Document/03-basic-design/D04-planning/README.md": "c7df5bc0e94eb0eea031045b6039dfc2412eb56b8b8ad324523ca3b2ccff4e4e",
+          "GVRP_Document/03-basic-design/D04-planning/diagrams/sequence-engine-callback.puml": "6b5ef4e55657059ae0e46716b1be55e096d99f05e14927c23dc0fc5d20cb51b5",
+          "GVRP_Document/03-basic-design/D04-planning/diagrams/sequence-engine-callback.svg": "39ef03d8f39790f26470c9598f2e72d1c19cbef91b8c0f983d8b8d2429cea288",
+          "GVRP_Document/03-basic-design/D04-planning/diagrams/sequence-failure-callback.puml": "5bbc5e28e09a8a05c28578ac49265a71edc6b858c6c4c3d4fb53e56ed2f744c9",
+          "GVRP_Document/03-basic-design/D04-planning/diagrams/sequence-failure-callback.svg": "e260fc657fed6e84a3769bb4769bf10746a3bf3e22dcba579bac39b2c63fa7f6",
+          "GVRP_Document/03-basic-design/D04-planning/diagrams/sequence-job-submit.puml": "e98c8aa8d9ea40275af2dab03be1fffd98a85788b2748d5a7972ee3d2b602a80",
+          "GVRP_Document/03-basic-design/D04-planning/diagrams/sequence-job-submit.svg": "613067301c1604a51878b33aff2ec8e0cf0f6caad14f831c2d1859acdfa4b51f",
+          "GVRP_Document/03-basic-design/D04-planning/diagrams/state-job-status.puml": "ba66b93c678e0dfe4f61ac327e0b561ebccc13505ae132ecb0483b0c0051bc09",
+          "GVRP_Document/03-basic-design/D04-planning/diagrams/state-job-status.svg": "47d9ab5025c1f8a495adc7588f2e64e40c25ed49a6af31772a1a97b994331873",
+          "GVRP_Document/03-basic-design/D05-solution/README.md": "e02cec81474fe31ffccfbea2ba67e90fbeba6c312cdb220ee4bcd51a62343ecc",
+          "GVRP_Document/03-basic-design/D05-solution/diagrams/sequence-pareto.puml": "ae0ff14b27be8edfc06d9ed29764aa0e48f96f33c6b9fe67e354eccab779101b",
+          "GVRP_Document/03-basic-design/D05-solution/diagrams/sequence-pareto.svg": "2bf178b1495747e4fcf7361a8577d8dc6b7961df9c7602050e722c3a279376af",
+          "GVRP_Document/03-basic-design/D05-solution/diagrams/sequence-save-revision.puml": "62fb8539c357ab7a5a883ed5fd0c9f9d67ba5faee66b16ce79f0499a6b12946a",
+          "GVRP_Document/03-basic-design/D05-solution/diagrams/sequence-save-revision.svg": "6e010ae5f322616ea7f04cfafb17619d2eae88e9526aaa1d53fa46f470d5b412",
+          "GVRP_Document/03-basic-design/D05-solution/diagrams/state-route-edit-session.puml": "514039c1250e25dd3595d00c156a1e439341336ae7a1bf54ba480291b6721b08",
+          "GVRP_Document/03-basic-design/D05-solution/diagrams/state-route-edit-session.svg": "b66e8b7e18b620a935558fd8ca408215150490b57cfc928fb096d5ed2eb4549f",
+          "GVRP_Document/03-basic-design/D05-solution/diagrams/state-solution-revision.puml": "297aa46cb42af92d620204d2d4c29362265e70febe2f99ae1c42c85366f6c9e9",
+          "GVRP_Document/03-basic-design/D05-solution/diagrams/state-solution-revision.svg": "9b966de10359a1601616b56294f113c8befba1a1e9df6f21a62cb54c097be28a",
+          "GVRP_Document/03-basic-design/D06-dispatch/README.md": "a8d47d3501d9a3fd12d04f23fffa0e16588e66eaddf58a68ae60386da9118b25",
+          "GVRP_Document/03-basic-design/D06-dispatch/diagrams/class-dispatch-domain.puml": "f4f87098ab7d66f560338114285d32ef28be96ecd45cda951983926daf9cad5f",
+          "GVRP_Document/03-basic-design/D06-dispatch/diagrams/class-dispatch-domain.svg": "6a9d1df05cc703eb17fd9fd518d9f17d020c1288db7d111477e1c4a19a3e2d26",
+          "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-driver-view.puml": "c8ffa722e78d55bf76f1cae723483953a265ce6f5ae3e0e9a03d989e10646561",
+          "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-driver-view.svg": "a56e7f18fe521a985b14927809af9e4804cb2a36439a8e5e2a620d8faf00386f",
+          "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-route-send.puml": "aa44293213b4ff1900a4754b0796727a81eaa5f2f62d6133eb4108af1610c612",
+          "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-route-send.svg": "8e499c80d56ffc5d89f1d03f6b637aa8843b5a88221f07fd7792cfb617b6cb60",
+          "GVRP_Document/03-basic-design/D06-dispatch/diagrams/state-route-send.puml": "7b7b4550326dd997480f68567c01f7ad7e01208474bc258f79a662a65d00af02",
+          "GVRP_Document/03-basic-design/D06-dispatch/diagrams/state-route-send.svg": "aed18ef910f3e647accd373473c8fbd66a8fa3b3f5bbeb7e17aae7a647100b05",
+          "GVRP_Document/03-basic-design/D07-lez/README.md": "f2ea1c54c1a54b8584b56e111036b8f5489bfb4d80f740879e5f352a7b2f7c4f",
+          "GVRP_Document/03-basic-design/D07-lez/diagrams/class-lez.puml": "7c3701fa62a3a4e8a7ed8ede8dfd883b9be71ef60dae6249d8f88d4e226ed1f0",
+          "GVRP_Document/03-basic-design/D07-lez/diagrams/class-lez.svg": "9066e023e5063f6ac65a9b7c11226c37e7ee7ffebdb39d666593e4323610fe97",
+          "GVRP_Document/03-basic-design/D07-lez/diagrams/sequence-compliance-recheck.puml": "bf98d3e1ff11af7aca7587aadfd4b29be68aa397aef70956858a63288ebb920f",
+          "GVRP_Document/03-basic-design/D07-lez/diagrams/sequence-compliance-recheck.svg": "84bb1126190976b7f8f471e5fbbcbe4677d0f43136eb66779fa2bb20bd6d4f88",
+          "GVRP_Document/03-basic-design/D07-lez/diagrams/state-lez-status.puml": "50c1959792ac7d4ce9df4278f3cd93e584fb4a1a8e51ed39f36ebadeb73259d4",
+          "GVRP_Document/03-basic-design/D07-lez/diagrams/state-lez-status.svg": "4e38b5a11be69c4b66ab2c253e13d7ee6df2f64340dea39944929b40da307b85",
+          "GVRP_Document/03-basic-design/D08-engine/README.md": "e692e98931163060283998f61d5eb50293ba131d72053f2535d7eababc45f1a1",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/activity-solve.puml": "5c08f05b55bbf9a163a4ba7bdce2f7cca5fd07a12d4b4c622cd6d5786628dcca",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/activity-solve.svg": "c7d289d6362cb53dd31c9e2450d8053a43e4d1fa1743d1df49598445df14c3c2",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/class-domain.puml": "3d3091ffe9c8ea79c64b43ed6e38d61ffdb40f91c3005280d92c66a9f03af953",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/class-domain.svg": "ccbb55169c921ffec83e4b6d3bc73e57f4e6b7c637009af4bc23719a5462fc79",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/class-overview.puml": "7d6a59dcdbcf25eb941dea84331e7f76d689bcb3d319e3336d51224bece66277",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/class-overview.svg": "788a77fb094f374431a4e4908ba26846691db9e6b4da87c3b4353f675262266c",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/engine-architecture.puml": "2238aec3279a16516d16fc5af26b7b34303f14fd43c99cc4f0261a3b76adbc1b",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/engine-architecture.svg": "17f1f2980a496c7a0b2b4e06ac0b0aa50e5d4c25aaaf215edebc005d7116323d",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/sequence-optimize.puml": "08b43e653e1beab7ddbab2c12eb1180e83c2c84ce309735ce12fcce9ee8171bf",
+          "GVRP_Document/03-basic-design/D08-engine/diagrams/sequence-optimize.svg": "74a48720a13219223ea794e6c4426a777d507a45da1492dee05f6bb5d21ea377",
+          "GVRP_Document/03-basic-design/D09-solution-link/README.md": "030af5b7f9339735c2a40205b94bcd17b515a844a7297f81e2d02f7575c7aded",
+          "GVRP_Document/03-basic-design/D09-solution-link/diagrams/sequence-deep-link.puml": "6975f133b9ab0daf15ba9df4f317ef5a738a029ad38940ef01e8dc9cdc30dcc0",
+          "GVRP_Document/03-basic-design/D09-solution-link/diagrams/sequence-deep-link.svg": "d1d1fc4940e43170464265a32c16f932dfad97ff107db15b3ba61eb48cc928f1",
+          "GVRP_Document/03-basic-design/common/README.md": "850cce8068885e7c0eae701f4bb28465fd138305431388f70f1456768c46daf2",
+          "GVRP_Document/04-test-design/01-test-strategy.md": "c2c72be9f47de563f8e54f45243273f8661a1166b66ce0f5b0417240b20315eb",
+          "GVRP_Document/04-test-design/02-system-test-plan.md": "e89251f538e05c8cce9bd78c21b5209a96a8657c4e1fe069ff84f230f0f9f4fe",
+          "GVRP_Document/04-test-design/test-cases.csv": "f34a4f569169586ff206dc4cbbe6c25d915e8fea40daaead03225f7077f8f049",
+          "GVRP_Document/04-test-design/system-test-cases.csv": "b1dffc2e804d30d8b8ef0e25a34281b3e7773aaffc6c5bc709ea548c9f84bc70",
+          "GVRP_Document/_history/decisions/BULK-EDIT-001.md": "7e6401565b1d11a4566e8f0366003a35d7838b13beb3ebdada5c3dc13f26e856",
+          "GVRP_Document/_history/decisions/CI-CLIENT-001.md": "4793340d588494526bf2a06b37d8e96771d6f291c6443345543f394450cfe7bf",
+          "GVRP_Document/_history/decisions/DRIVER-DELIVERY-001.md": "495029f35e0a4e61e738fc68bcf15b7388aadaa937d8400761aa917b5f151389",
+          "GVRP_Document/_history/decisions/DRIVER-MAP-001.md": "bcd42b533d2542c0e0ec627d114240bccf9369d850097bb54d04a4de56eb3756",
+          "GVRP_Document/_history/decisions/DRIVER-MAP-002.md": "4ddb89cd3238843bcebcc76eb6aef649998e6a5bbe6c4a75282d1769875f22a4",
+          "GVRP_Document/_history/decisions/DRIVER-MAP-003.md": "9eb137463bf487b2874885c1b38078a643e3c5e07276574a5afb75c9ab93ef06",
+          "GVRP_Document/_history/decisions/DRIVER-MAP-004.md": "96145fe85fceddc406a9e5d3405a63aae9a3eb548372950f141f9a10d4aa3db5",
+          "GVRP_Document/_history/decisions/PARETO-001.md": "05ceeee2ca2897f8cbc229b73dbc1df3374ed3d8c33380f333272267d5aeb1bc",
+          "GVRP_Document/_history/decisions/PARETO-002.md": "4f4541566cd6661b1236203fe2f889447290eb3f2c867ec872c8699a3a161f3b",
+          "GVRP_Document/_history/decisions/PARETO-003.md": "4836f7c3cda9763cefbcdad2a2418ee0690224b5e1166d3aeb0495dbac2de474",
+          "GVRP_Document/_history/decisions/PARETO-004.md": "d1331a5bb1199cd5aa61790a5897b33295a57b48455f25b3f977ba0fee002903",
+          "GVRP_Document/_history/decisions/SEC-AUDIT-001.md": "affd5dc680c19739587c73989aa8e9a7d8df102886558c534983bf55e00b5dba",
+          "GVRP_Document/_history/decisions/SEC-AUTH-002.md": "790f7f722f184b4987f1035cf1aede4f7da865657d37219b8f3941c79b43a9c0",
+          "GVRP_Document/_history/decisions/SEC-CALLBACK-001.md": "559376160b0a314796b58b4f967bb13cfc5be2026a096a2eb9ed58e8e1d866b6",
+          "GVRP_Document/_history/decisions/SEC-CLIENT-002.md": "da1a02c1496fd641ffc21b29ff867879b3d5846c9b80a373eed99d8ce39721f5",
+          "GVRP_Document/_history/decisions/SEC-ENGINE-001.md": "19434c55a5fdce721f56c94a94382ec8bea10f578ba3dcab95a10a77349f744b",
+          "GVRP_Document/_history/decisions/SEC-LOW-001.md": "4ec21663e888e45b47714ff3512e03c71dae4c7138da7183cccd9e88afbc2bde",
+          "GVRP_Document/_history/decisions/SEC-ORDERS-001.md": "3e19c8fe08a241dc4d8840b26338c4751dbc79a5432279af38fc8cf10a31d8fe",
+          "GVRP_Document/_history/decisions/SEC-ROLE-001.md": "1968416fb5ab1c85da152a50ba3b1590b8b382c240bad2538db7dfcb2e48f3d6",
+          "GVRP_Document/_history/decisions/SEC-SESSION-001.md": "27ce44d8406eb012be8427cfeb6049698fcdace00c75889dd0746f150a4fa5f7",
+          "GVRP_Document/_history/decisions/SEC-TENANT-001.md": "5f20e2aa4eeda1eda4be01ce8b77bc760efdd542a1d05820b0cf0bc567a0a6f0",
+          "GVRP_Document/_history/decisions/SEC-XSS-001.md": "bbee82daf5ff5c6ead47f832b2ad58f9a5b96b904dfc626a8ff3b86f68ebcf2c",
+          "GVRP_Document/_history/engine-v1-to-v2-log.md": "c173ced48fcf694a154815efb754e8da3bd11214c4901eed2a9d61564b9115b0",
+          "GVRP_Document/_history/removed-designs.md": "dc7bd9309a4c28c5ce2f39cd3ee25bd84d70241e5498c95b42291673ff358270",
+          "GVRP_Document/_history/work-item-index.md": "eaafbe9dc4fd850770f77f3a985607efc0e76c91c4292bb9fafda9da7a5adf0f",
+          "GVRP_Document/_shared/puml-flow-theme.puml": "e0479278b5d8b64ce76527cd733750ce4ec654661069ab06a9c8691a2df141e3",
+          "GVRP_Document/_shared/puml-styling.puml": "77ae29d2f24c1e6e158b5c16c1da22b309e2b39677b29a30efa60dae88796e00",
+          "tools/qa-workflow/coverage-audit.mjs": "75e568f6478b91f0eb2be7f9ff390b498c6ae675de6912b69efa04c0ea08ec04",
+          "tools/qa-workflow/coverage-audit.test.mjs": "ac80c9804a18f767cd8a2f3c39c6c6c82e252ec911cfc4c6b6852d4d776a5bb0",
+          "tools/qa-workflow/csv-utils.mjs": "4d481320d81971253f8a6c8c4cd8095b6798fbdbbfecd09fbc307f35606b073a",
+          "tools/qa-workflow/doc-integrity-check.mjs": "78cfb4c437909b8d4eb59e74fd13c6bde7b75b36aa67eb728daef110fd74276e",
+          "tools/qa-workflow/doc-integrity-check.test.mjs": "a9cf35a2705bba1e2ac7cf583e335b6254503f3d0daacb96a938a1a9231d0249",
+          "tools/qa-workflow/qa-queue.mjs": "c04dd77a00d065252690081faef1b34bf158db8a1b7c83820e94415fe2677515",
+          "tools/qa-workflow/qa-queue.test.mjs": "b9aae6589c8617415208721c23ff43b12853b677f75cb00b1e5256e020cc554f",
+          "tools/qa-workflow/qa-workflow.mjs": "2d57d34d7624052faeb6713f6d61a3cb99045767a3baf907e9270a434f8f1b3c",
+          "tools/qa-workflow/qa-workflow.test.mjs": "0d0c10bda343ea41f49bd8be8465643eaec5716f8d60c723325e2475f6ba64be",
+          "tools/qa-workflow/validate-work-item.mjs": "7ad760a24c0d089457362e5a44d5cc87b796e39321be1cdac105454ff0b815af",
+          "tools/qa-workflow/validate-work-item.test.mjs": "103c5a2e1cfea77047cc7c1e989a9150f56a61b55f03bef3be269a07c7e43b0d"
+        }
+      }
     }
   ],
-  "handoff": null,
+  "handoff": "c59d94be78ac21ce1f53995cb930921a7f1d0b2cc9d93ce59330afa807d1ed0e",
   "returnTo": null,
   "checkpoint": {
-    "state": "discover",
-    "revision": 5,
-    "time": "2026-12-03T04:15:49.482Z",
+    "state": "await_user_test",
+    "revision": 10,
+    "time": "2026-12-03T06:45:17.619Z",
     "completed": [
-      "Updated GVRP_Document/04-test-design/01-test-strategy.md to HEAD (a4dbae0): replaced outdated no-E2E-scripts claim with tools/system-test/ harness, updated baseline expectations (PR #43-#51) & 136/136 automated links + 44/54 ST harness coverage, and documented canonical Verify... CSV convention",
-      "Updated GVRP_Document/04-test-design/02-system-test-plan.md to HEAD: unified Engine error envelope, ddl-auto=update, complete watchlist of all 10 open GitHub issues (#52..#61), resolved doc-drift rows, 25000 order ceiling, and --human deliverable command",
-      "Synced GVRP_Document/04-test-design/system-test-cases.csv (ST-E2E-003/005/007/012, ST-SEC-014, ST-RES-002/003/004/007/010/012, ST-LIM-002/004/006/007/008/010) against HEAD and tools/system-test/ (54/54 ST-* verified, 14 Normal / 40 Abnormal)",
-      "Rewrote all 164 TC-* titles in GVRP_Document/04-test-design/test-cases.csv to start with Verify ..., updated D03/D04/D06/D08 facts and defect references (#52/#56/#57), preserving all immutable columns across all 164 rows (70 Normal / 94 Abnormal)",
-      "Regenerated GVRP_Test_Cases_Human.xlsx (2 sheets: API Test 164 rows, System Test 54 rows) + exports/*.csv via --human (gitignored) and passed all gates: build_test_cases.py --validate-only, unittest (3/3), coverage-audit.mjs (48/48 UC, 136/136 TC links, 0 broken), doc-integrity-check.mjs --strict-themes (42/42), check-secrets.mjs"
+      "Phase 0 (2d60ab5): Branched docs/standardize-specs from master (a4dbae0), cancelled DOC-SYSTEM-001, migrated 8 SEC-* work items to GVRP_Document/_history/, added doc-integrity-check.mjs",
+      "Phase 1 (921b0ed): Synced Level 1-2 specs (01-requirements/00..04, 02-system-design/01..05) and standardized 14 diagrams",
+      "Phase 2 (8e7e595): Synced Level 3 specs (03-basic-design/{common,D01..D09}) and standardized 22 remaining + 4 updated diagrams (42/42 compliant)",
+      "Phase 3 (91febb4): Synced Level 4 specs (04-test-design/{01-test-strategy.md,02-system-test-plan.md,system-test-cases.csv}), rewrote 164 TC-* titles to Verify..., exported --human XLSX",
+      "Phase 4: Updated GVRP_Document/README.md to master @ a4dbae0, resolved all 4 blocking defects (B1, B2, B3a, B3b) + 13 non-blocking fixes from independent gvrp-reviewer (ACCEPTED_WITH_LIMITATIONS / STRONG), re-verified all 8 gates, locked spec at rev 6, and transitioned DOC-SYNC-001 to await_user_test"
     ],
     "remaining": [
-      "Phase 4: run full integrity gates, delegate independent gvrp-reviewer.md subagent audit, update Inspected revision in GVRP_Document/README.md, and transition DOC-SYNC-001 to await_user_test with handoff.md"
+      "Await explicit user acceptance of DOC-SYNC-001 handoff before recording accepted -> done"
     ],
     "read_next": [
-      "GVRP_Document/README.md",
-      "docs/agent-roles/gvrp-reviewer.md",
-      "work-items/DOC-SYNC-001/drift-matrix.md"
+      "work-items/DOC-SYNC-001/handoff.md",
+      "work-items/DOC-SYNC-001/review.md",
+      "work-items/DOC-SYNC-001/verification.md"
     ],
     "blockers": [],
     "decisions": [
-      "Postman assertions in tools/system-test/scripts/generate-postman-collection.mjs still target pre-PR #50/#51 Engine responses and remain outside DOC-SYNC-001 scope per User Decision #5"
+      "6 grill-me decisions locked in work-items/DOC-SYNC-001/request.md and spec_lock at rev 6",
+      "Left docs/security/SECURITY_CHECKLIST.md outside DOC-SYNC-001 scope for explicit user/planner confirmation"
     ],
     "processes": [],
-    "next_action": "Begin Phase 4: full integrity gates, independent gvrp-reviewer audit, README revision update, and handoff",
+    "next_action": "Await actual user acceptance message for handoff hash in run.json before transitioning await_user_test -> accepted -> done",
     "evidence": [
       {
-        "path": "GVRP_Document/04-test-design/01-test-strategy.md",
-        "sha256": "18e79e8262e1fcacf247cba3633ad3d386cfd6c758864dd8d1c64cfcb95e54da"
+        "path": "work-items/DOC-SYNC-001/review.md",
+        "sha256": "c507e2ef9e0a91563909aa2b325a2727ae5cec6dd75b6d2911f8e9f19f6d22c1"
       },
       {
-        "path": "GVRP_Document/04-test-design/02-system-test-plan.md",
-        "sha256": "fbb728cf72c4e5f3df4c31eb60a0750efc02aec93daeee55e8871c5b2b5f0948"
+        "path": "work-items/DOC-SYNC-001/verification.md",
+        "sha256": "f90cb9e577745f0d4adac1d3c9d553f183e21068932c19153a173b6cede1714f"
       },
       {
-        "path": "GVRP_Document/04-test-design/system-test-cases.csv",
-        "sha256": "83b4f68e4018324548ffe34ec92ba2dcc9b56a5ebbc9b5df9bc336691e0b4e38"
-      },
-      {
-        "path": "GVRP_Document/04-test-design/test-cases.csv",
-        "sha256": "f34a4f569169586ff206dc4cbbe6c25d915e8fea40daaead03225f7077f8f049"
+        "path": "work-items/DOC-SYNC-001/handoff.md",
+        "sha256": "c50bd14544c84a8b31e478cbcb67b4a572963183118dd87f87fd5daf5f154e23"
       }
     ],
     "files": {
-      "GVRP_Document/README.md": "79aec511e8793873081a2d45049475ad820b6b4453d12d1c7eef3d9c0d22f0fc",
+      "GVRP_Document/README.md": "81dee86524a2a879ab8aa19653c30ee1720b00906d2294609668330651b1706a",
       "GVRP_Document/01-requirements/00-system-overview.md": "76f9af63a14c8512546bcf70c085f7a858c4f07ef9459e6d51f25f597669c03d",
       "GVRP_Document/01-requirements/01-actors-and-roles.md": "8ce3fe353373a504b86aebfb80fc774cb192dfa1196e79f48cd61acfc3ca4fc8",
       "GVRP_Document/01-requirements/02-use-case-catalogue.md": "50debd9867d2075ab5c1c52d9be3825bdb3115db627720c008f835969e44ef15",
-      "GVRP_Document/01-requirements/03-business-rules.md": "ca5d1fd6e0452e178aa274ec757cc668247bfd0be9a1d072b9d97dfc4f70e260",
-      "GVRP_Document/01-requirements/04-non-functional.md": "7e414937f8f2d0bf468fbafb4f07e027c85710734e515a21402300a6cb1917db",
+      "GVRP_Document/01-requirements/03-business-rules.md": "ecaec5326520c5809852590f547255307be36aaf25350bab735fca4cf301ccfa",
+      "GVRP_Document/01-requirements/04-non-functional.md": "22c9c488fa5f3a77d1ab1aad7acfc591254233c837b5c77e506c6c82c5eb454b",
       "GVRP_Document/01-requirements/diagrams/use-case-D01.puml": "0eac3e1f3261a7f22fc78766486f50a4d6c84dd63b15b9b485e8b9457ed56475",
       "GVRP_Document/01-requirements/diagrams/use-case-D01.svg": "548a6c80b2d87a3bcb02c8f70b45ad6ea9e8ab37bedc3de5a3a16532e8c53f91",
       "GVRP_Document/01-requirements/diagrams/use-case-D02.puml": "830a69e6e6589f625ce430cfae446755964ddf1ecda797b5828e32435f526e1c",
@@ -910,8 +1168,8 @@
       "GVRP_Document/01-requirements/diagrams/use-case-D09.svg": "527fd126a4fd4f57ce0e56713b83dd45aa7f75c912e1444282897fe99c30ec7b",
       "GVRP_Document/02-system-design/01-context-and-containers.md": "8c3fcfc2fc14bfed172f0ae6451fe927bf13c8197d7b959da72b710a35d7a651",
       "GVRP_Document/02-system-design/02-deployment.md": "79d1170ba68a0c246ca5f0b6d46da7f7cf309e095951b2ea449a494bd0baa6fd",
-      "GVRP_Document/02-system-design/03-integration.md": "bb61b400ce6b8c49ff1f971ecf88a553365944db06395782f40d884330e078f3",
-      "GVRP_Document/02-system-design/04-security-and-tenancy.md": "14e2c8acbce1f4b49af78b3dcd9b9e854d3b276f18f2db916561ac6ec7c55835",
+      "GVRP_Document/02-system-design/03-integration.md": "ccf705318bd65efe10841766dcb592cd4eac9116be1ada0c23f5aab44732175a",
+      "GVRP_Document/02-system-design/04-security-and-tenancy.md": "2984d8c4ae5d89031b392d0eadd190b442516357ac40e6253190305318601454",
       "GVRP_Document/02-system-design/05-data-architecture.md": "8e52d7d8b09b12d1639287847c9e7c70dcd043a4471b081ed7df41d1452c0e70",
       "GVRP_Document/02-system-design/diagrams/c4-container.puml": "740c70c14b9a33e530ee516ab314fcdd4d131d42fa1cbf6593db47795371401e",
       "GVRP_Document/02-system-design/diagrams/c4-container.svg": "fd2ef66d3253e26e85d5c46d590c76bbaf626e3884465f560ea368b85c7f5aa1",
@@ -925,7 +1183,7 @@
       "GVRP_Document/02-system-design/diagrams/sequence-auth.svg": "402647f03d93859b4e15fb43fa49344cb8e748157940f009f4a2f1a2f5307b1a",
       "GVRP_Document/02-system-design/diagrams/sequence-dispatch-callback.puml": "de7e3b413a782d0bfe6810875200129cc0550f7fc001274233c999171a6f4bf8",
       "GVRP_Document/02-system-design/diagrams/sequence-dispatch-callback.svg": "9ad8f591848fa1521b1c39a2029975433d492f629dcf14335619ca93d4e456e6",
-      "GVRP_Document/03-basic-design/D01-auth/README.md": "b97ca8ae8ed94bcd4449808193b6e5664821500b26be1618488f55ecf6727f52",
+      "GVRP_Document/03-basic-design/D01-auth/README.md": "7d7b24269bfb7f1684b022bef7b055a7da57dee99cc5b08002c70e4a56d8d2d8",
       "GVRP_Document/03-basic-design/D01-auth/diagrams/class-auth.puml": "d7d8c55d9cfa114112ffcf5d451cb8e9434c064b79a77f9f01d140e0452a18d5",
       "GVRP_Document/03-basic-design/D01-auth/diagrams/class-auth.svg": "276a1b162baceb3d0613e3f55ab1592aafc1e79c44a614561c0774950fc11fb6",
       "GVRP_Document/03-basic-design/D01-auth/diagrams/sequence-login.puml": "dd89cac3c64037cd22075e562722e689fd6038f07fb29d3338017be0099865e8",
@@ -935,12 +1193,12 @@
       "GVRP_Document/03-basic-design/D02-master-data/diagrams/class-master-data.svg": "ea55d4af2aadd45101c90f7d8f94f2dcbde347f2200901fc5b239f58926bbb79",
       "GVRP_Document/03-basic-design/D02-master-data/diagrams/sequence-vehicle-create.puml": "b85e74122fc02efa65940341fe8262b596b0959904ae12645edfbf9578c5c84b",
       "GVRP_Document/03-basic-design/D02-master-data/diagrams/sequence-vehicle-create.svg": "19455719798bfdc0bddcc2f1c7358e46691e31e04cdfaf1fe80486ec1ad7ea32",
-      "GVRP_Document/03-basic-design/D03-orders/README.md": "b491c4ab8bdaa25fa2df6b0772a3ff5b54f08f1ca852ae7e2de9bbe5d8b5c3dd",
+      "GVRP_Document/03-basic-design/D03-orders/README.md": "1828ce1279958af4584638a412944466785c4d6a9ba64d451233b4d995bba913",
       "GVRP_Document/03-basic-design/D03-orders/diagrams/sequence-order-import.puml": "26a62bd7ff2abb9105b73aaaeb28a142c4eb180c1b82783709223e021ce5fe1f",
       "GVRP_Document/03-basic-design/D03-orders/diagrams/sequence-order-import.svg": "291af595b96a58978bd09b1f6dd323c939a4d226ae48484563ea267bd27e3b07",
       "GVRP_Document/03-basic-design/D03-orders/diagrams/state-order-status.puml": "ef3181bc6bee3fb31d44d9ca94fcfcd3cc7aab99328303b7672732a92c091792",
       "GVRP_Document/03-basic-design/D03-orders/diagrams/state-order-status.svg": "1455a4c8f6b62ee71a38ac3816530130620f1baecafac6eb61eb895e75e4cf82",
-      "GVRP_Document/03-basic-design/D04-planning/README.md": "6ca3ee770086bc767ced32c7782e5b0d4049c3a53037c8462d56c712a39bfaa5",
+      "GVRP_Document/03-basic-design/D04-planning/README.md": "c7df5bc0e94eb0eea031045b6039dfc2412eb56b8b8ad324523ca3b2ccff4e4e",
       "GVRP_Document/03-basic-design/D04-planning/diagrams/sequence-engine-callback.puml": "6b5ef4e55657059ae0e46716b1be55e096d99f05e14927c23dc0fc5d20cb51b5",
       "GVRP_Document/03-basic-design/D04-planning/diagrams/sequence-engine-callback.svg": "39ef03d8f39790f26470c9598f2e72d1c19cbef91b8c0f983d8b8d2429cea288",
       "GVRP_Document/03-basic-design/D04-planning/diagrams/sequence-failure-callback.puml": "5bbc5e28e09a8a05c28578ac49265a71edc6b858c6c4c3d4fb53e56ed2f744c9",
@@ -958,13 +1216,13 @@
       "GVRP_Document/03-basic-design/D05-solution/diagrams/state-route-edit-session.svg": "b66e8b7e18b620a935558fd8ca408215150490b57cfc928fb096d5ed2eb4549f",
       "GVRP_Document/03-basic-design/D05-solution/diagrams/state-solution-revision.puml": "297aa46cb42af92d620204d2d4c29362265e70febe2f99ae1c42c85366f6c9e9",
       "GVRP_Document/03-basic-design/D05-solution/diagrams/state-solution-revision.svg": "9b966de10359a1601616b56294f113c8befba1a1e9df6f21a62cb54c097be28a",
-      "GVRP_Document/03-basic-design/D06-dispatch/README.md": "faace30079736ee4ffdf388a402e6082180b93cb1c95945486a54475a9911aea",
+      "GVRP_Document/03-basic-design/D06-dispatch/README.md": "a8d47d3501d9a3fd12d04f23fffa0e16588e66eaddf58a68ae60386da9118b25",
       "GVRP_Document/03-basic-design/D06-dispatch/diagrams/class-dispatch-domain.puml": "f4f87098ab7d66f560338114285d32ef28be96ecd45cda951983926daf9cad5f",
       "GVRP_Document/03-basic-design/D06-dispatch/diagrams/class-dispatch-domain.svg": "6a9d1df05cc703eb17fd9fd518d9f17d020c1288db7d111477e1c4a19a3e2d26",
       "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-driver-view.puml": "c8ffa722e78d55bf76f1cae723483953a265ce6f5ae3e0e9a03d989e10646561",
       "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-driver-view.svg": "a56e7f18fe521a985b14927809af9e4804cb2a36439a8e5e2a620d8faf00386f",
-      "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-route-send.puml": "acb8be279f30d0c1dfb91b8e7840379b48efc26b841a1c115225f718b402d321",
-      "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-route-send.svg": "651004138933815ad45562966f660e53c942202626dc892bc56ed26bed5e7eb1",
+      "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-route-send.puml": "aa44293213b4ff1900a4754b0796727a81eaa5f2f62d6133eb4108af1610c612",
+      "GVRP_Document/03-basic-design/D06-dispatch/diagrams/sequence-route-send.svg": "8e499c80d56ffc5d89f1d03f6b637aa8843b5a88221f07fd7792cfb617b6cb60",
       "GVRP_Document/03-basic-design/D06-dispatch/diagrams/state-route-send.puml": "7b7b4550326dd997480f68567c01f7ad7e01208474bc258f79a662a65d00af02",
       "GVRP_Document/03-basic-design/D06-dispatch/diagrams/state-route-send.svg": "aed18ef910f3e647accd373473c8fbd66a8fa3b3f5bbeb7e17aae7a647100b05",
       "GVRP_Document/03-basic-design/D07-lez/README.md": "f2ea1c54c1a54b8584b56e111036b8f5489bfb4d80f740879e5f352a7b2f7c4f",
@@ -974,7 +1232,7 @@
       "GVRP_Document/03-basic-design/D07-lez/diagrams/sequence-compliance-recheck.svg": "84bb1126190976b7f8f471e5fbbcbe4677d0f43136eb66779fa2bb20bd6d4f88",
       "GVRP_Document/03-basic-design/D07-lez/diagrams/state-lez-status.puml": "50c1959792ac7d4ce9df4278f3cd93e584fb4a1a8e51ed39f36ebadeb73259d4",
       "GVRP_Document/03-basic-design/D07-lez/diagrams/state-lez-status.svg": "4e38b5a11be69c4b66ab2c253e13d7ee6df2f64340dea39944929b40da307b85",
-      "GVRP_Document/03-basic-design/D08-engine/README.md": "5ea179e2d1db07e75f7f4b47a1ea8c58bd98c943aad6b70a56adb9a9da8e12fb",
+      "GVRP_Document/03-basic-design/D08-engine/README.md": "e692e98931163060283998f61d5eb50293ba131d72053f2535d7eababc45f1a1",
       "GVRP_Document/03-basic-design/D08-engine/diagrams/activity-solve.puml": "5c08f05b55bbf9a163a4ba7bdce2f7cca5fd07a12d4b4c622cd6d5786628dcca",
       "GVRP_Document/03-basic-design/D08-engine/diagrams/activity-solve.svg": "c7d289d6362cb53dd31c9e2450d8053a43e4d1fa1743d1df49598445df14c3c2",
       "GVRP_Document/03-basic-design/D08-engine/diagrams/class-domain.puml": "3d3091ffe9c8ea79c64b43ed6e38d61ffdb40f91c3005280d92c66a9f03af953",
@@ -988,11 +1246,11 @@
       "GVRP_Document/03-basic-design/D09-solution-link/README.md": "030af5b7f9339735c2a40205b94bcd17b515a844a7297f81e2d02f7575c7aded",
       "GVRP_Document/03-basic-design/D09-solution-link/diagrams/sequence-deep-link.puml": "6975f133b9ab0daf15ba9df4f317ef5a738a029ad38940ef01e8dc9cdc30dcc0",
       "GVRP_Document/03-basic-design/D09-solution-link/diagrams/sequence-deep-link.svg": "d1d1fc4940e43170464265a32c16f932dfad97ff107db15b3ba61eb48cc928f1",
-      "GVRP_Document/03-basic-design/common/README.md": "9aae64d4b047143ef6e51e8c80e368765890be865b8c0089e6a4224a932939ad",
-      "GVRP_Document/04-test-design/01-test-strategy.md": "18e79e8262e1fcacf247cba3633ad3d386cfd6c758864dd8d1c64cfcb95e54da",
-      "GVRP_Document/04-test-design/02-system-test-plan.md": "fbb728cf72c4e5f3df4c31eb60a0750efc02aec93daeee55e8871c5b2b5f0948",
+      "GVRP_Document/03-basic-design/common/README.md": "850cce8068885e7c0eae701f4bb28465fd138305431388f70f1456768c46daf2",
+      "GVRP_Document/04-test-design/01-test-strategy.md": "c2c72be9f47de563f8e54f45243273f8661a1166b66ce0f5b0417240b20315eb",
+      "GVRP_Document/04-test-design/02-system-test-plan.md": "e89251f538e05c8cce9bd78c21b5209a96a8657c4e1fe069ff84f230f0f9f4fe",
       "GVRP_Document/04-test-design/test-cases.csv": "f34a4f569169586ff206dc4cbbe6c25d915e8fea40daaead03225f7077f8f049",
-      "GVRP_Document/04-test-design/system-test-cases.csv": "83b4f68e4018324548ffe34ec92ba2dcc9b56a5ebbc9b5df9bc336691e0b4e38",
+      "GVRP_Document/04-test-design/system-test-cases.csv": "b1dffc2e804d30d8b8ef0e25a34281b3e7773aaffc6c5bc709ea548c9f84bc70",
       "GVRP_Document/_history/decisions/BULK-EDIT-001.md": "7e6401565b1d11a4566e8f0366003a35d7838b13beb3ebdada5c3dc13f26e856",
       "GVRP_Document/_history/decisions/CI-CLIENT-001.md": "4793340d588494526bf2a06b37d8e96771d6f291c6443345543f394450cfe7bf",
       "GVRP_Document/_history/decisions/DRIVER-DELIVERY-001.md": "495029f35e0a4e61e738fc68bcf15b7388aadaa937d8400761aa917b5f151389",
@@ -1008,7 +1266,7 @@
       "GVRP_Document/_history/decisions/SEC-AUTH-002.md": "790f7f722f184b4987f1035cf1aede4f7da865657d37219b8f3941c79b43a9c0",
       "GVRP_Document/_history/decisions/SEC-CALLBACK-001.md": "559376160b0a314796b58b4f967bb13cfc5be2026a096a2eb9ed58e8e1d866b6",
       "GVRP_Document/_history/decisions/SEC-CLIENT-002.md": "da1a02c1496fd641ffc21b29ff867879b3d5846c9b80a373eed99d8ce39721f5",
-      "GVRP_Document/_history/decisions/SEC-ENGINE-001.md": "b282db564a5a1dc66c4979759ca262c38b90057bc172e4173f51ac60d3dab22d",
+      "GVRP_Document/_history/decisions/SEC-ENGINE-001.md": "19434c55a5fdce721f56c94a94382ec8bea10f578ba3dcab95a10a77349f744b",
       "GVRP_Document/_history/decisions/SEC-LOW-001.md": "4ec21663e888e45b47714ff3512e03c71dae4c7138da7183cccd9e88afbc2bde",
       "GVRP_Document/_history/decisions/SEC-ORDERS-001.md": "3e19c8fe08a241dc4d8840b26338c4751dbc79a5432279af38fc8cf10a31d8fe",
       "GVRP_Document/_history/decisions/SEC-ROLE-001.md": "1968416fb5ab1c85da152a50ba3b1590b8b382c240bad2538db7dfcb2e48f3d6",
@@ -1023,8 +1281,8 @@
       "tools/qa-workflow/coverage-audit.mjs": "75e568f6478b91f0eb2be7f9ff390b498c6ae675de6912b69efa04c0ea08ec04",
       "tools/qa-workflow/coverage-audit.test.mjs": "ac80c9804a18f767cd8a2f3c39c6c6c82e252ec911cfc4c6b6852d4d776a5bb0",
       "tools/qa-workflow/csv-utils.mjs": "4d481320d81971253f8a6c8c4cd8095b6798fbdbbfecd09fbc307f35606b073a",
-      "tools/qa-workflow/doc-integrity-check.mjs": "6dc35615b2a5fdea131654090388746548de39c1e5daf0c399cf817581172442",
-      "tools/qa-workflow/doc-integrity-check.test.mjs": "9fabc0fe3e7ca1e7276e0548189d2c51e4c4617540b85856f1598c48d1278a0e",
+      "tools/qa-workflow/doc-integrity-check.mjs": "78cfb4c437909b8d4eb59e74fd13c6bde7b75b36aa67eb728daef110fd74276e",
+      "tools/qa-workflow/doc-integrity-check.test.mjs": "a9cf35a2705bba1e2ac7cf583e335b6254503f3d0daacb96a938a1a9231d0249",
       "tools/qa-workflow/qa-queue.mjs": "c04dd77a00d065252690081faef1b34bf158db8a1b7c83820e94415fe2677515",
       "tools/qa-workflow/qa-queue.test.mjs": "b9aae6589c8617415208721c23ff43b12853b677f75cb00b1e5256e020cc554f",
       "tools/qa-workflow/qa-workflow.mjs": "2d57d34d7624052faeb6713f6d61a3cb99045767a3baf907e9270a434f8f1b3c",

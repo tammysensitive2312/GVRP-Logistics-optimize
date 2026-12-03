@@ -164,8 +164,8 @@ Nothing is written by this domain. `users.last_login` does not exist, so login l
 
 `GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/controller/AuthController.java`,
 `.../config/SecurityConfig.java`,
-`.../security/{ApiKeyAuthenticationFilter,JwtAuthenticationEntryPoint,RoleAccessDeniedHandler,CustomUserDetailsService,BranchAwareAuthenticationProvider,BranchUsernamePasswordAuthenticationToken}.java`,
-`.../security/jwt/{JwtAuthenticationFilter,JwtTokenProvider}.java`, `.../util/CurrentUserUtil.java`,
+`.../security/{ApiKeyAuthenticationFilter,RoleAccessDeniedHandler,CustomUserDetailsService,BranchAwareAuthenticationProvider,BranchUsernamePasswordAuthenticationToken,CurrentUserUtil}.java`,
+`.../security/jwt/{JwtAuthenticationFilter,JwtTokenProvider,JwtAuthenticationEntryPoint}.java`,
 `.../exception/GlobalExceptionHandler.java`, `.../util/ErrorCode.java`,
 `.../dto/request/LoginRequest.java`, `.../dto/response/LoginResponse.java`,
 `.../repository/{UserRepository,BranchRepository}.java`,
