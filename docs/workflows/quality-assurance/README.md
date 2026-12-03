@@ -55,7 +55,8 @@ node tools/qa-workflow/qa-workflow.mjs diagram
 
 - **Governance & Policy Gate:** `GVRP_Document/04-test-design/01-test-strategy.md`
 - **System Test Specification:** `GVRP_Document/04-test-design/02-system-test-plan.md`
+- **Human Deliverable Standard:** `docs/contracts/human-test-case-format.md` (2-sheet `API Test` + `System Test` workbook)
 - **Catalogues:** `GVRP_Document/04-test-design/test-cases.csv` (`TC-*`) and `system-test-cases.csv` (`ST-*`)
-- **CSV Validator:** `py GVRP_Document/04-test-design/tools/build_test_cases.py --validate-only`
+- **CSV Validator & Exporter:** `py GVRP_Document/04-test-design/tools/build_test_cases.py --validate-only` and `--human`
 - **System Test Runners:** `tools/system-test/README.md` (`db/`, `postman/`, `scripts/run-concurrency-races.mjs`, `playwright/`)
 - **Role Spec:** `docs/agent-roles/gvrp-qa-engineer.md` (with independent review escalation to `gvrp-reviewer.md` / `gvrp-challenger.md`)

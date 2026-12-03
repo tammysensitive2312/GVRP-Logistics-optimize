@@ -49,12 +49,11 @@ Expected results state what the code does today (`master @ cebf7f3`, post PR 1�
 
 ## 6. The workbook
 
-`test-cases.csv` and `system-test-cases.csv` (UTF-8) are the sources of truth and are reviewed in diffs. `tools/build_test_cases.py` validates both catalogues (`--validate-only`, no external dependencies) and turns `test-cases.csv` into `GVRP_Test_Cases.xlsx` (or `system-test-cases.csv` into `GVRP_System_Test_Cases.xlsx` with `--system`): one sheet per domain or pillar (frozen header, column widths, wrapped text), a *Traceability* sheet (use case → test cases, including use cases without a test) and a *Summary* sheet. The output is deterministic.
-
-**Generation status (`2026-11-23`):** `openpyxl` is not a repository dependency, so generated `.xlsx` workbooks are not tracked in git. Validate CSV integrity or build workbooks in a personal Python environment from the repository root:
+`test-cases.csv` and `system-test-cases.csv` (UTF-8) are the canonical intermediate sources of truth and are reviewed in diffs. Every row carries a `Verify ...` title and `classification` (`Normal` or `Abnormal`) per `docs/contracts/human-test-case-format.md`. `tools/build_test_cases.py` validates both catalogues (`--validate-only`, no external dependencies) and exports the **official 2-sheet human-readable deliverable** (`--human`, zero external dependencies — no `openpyxl` required): `GVRP_Test_Cases_Human.xlsx` (`API Test` + `System Test` sheets with `TEST SUMMARY` formulas, `Normal`/`Abnormal` classification, bulleted preconditions/data, numbered procedures, grouped `API:`/`DB:`/`UI:` expected results, and `OK`/`NG`/`NA` results) plus CSV mirrors under `exports/`. Legacy per-domain/pillar workbooks (`GVRP_Test_Cases.xlsx` / `GVRP_System_Test_Cases.xlsx`) remain available when `openpyxl` is installed. Generated `.xlsx` and `exports/` files are gitignored (`AGENTS.md` §16).
 
 ```powershell
 py GVRP_Document/04-test-design/tools/build_test_cases.py --validate-only
+py GVRP_Document/04-test-design/tools/build_test_cases.py --human
 py GVRP_Document/04-test-design/tools/build_test_cases.py
 py GVRP_Document/04-test-design/tools/build_test_cases.py --system
 ```

@@ -17,6 +17,7 @@ Follow:
 AGENTS.md
 GVRP_Document/04-test-design/01-test-strategy.md
 GVRP_Document/04-test-design/02-system-test-plan.md
+docs/contracts/human-test-case-format.md
 docs/workflows/quality-assurance/README.md
 docs/workflows/quality-assurance/nodes.md
 docs/engineering/LESSONS.md
@@ -33,7 +34,7 @@ Do not trust implementation summaries or self-reported test passes alone; inspec
 |---|---|
 | `qa-runs/<QA-ID>/**` (compact auditable JSON/MD evidence only) | Any product source code (`GVRP_Entry_API/src/main`, `GVRP_Engine_API/src/main`, `GVRP_Entry_client_v2/src/app/**/!(*.spec.ts)`) |
 | `tools/system-test/**` (during the `automate` node only) | Weakening, skipping (`@Disabled`, `test.skip`, `xit`), or deleting existing tests (`AGENTS.md` §14) |
-| `GVRP_Document/04-test-design/*.csv` (updating catalogues; must pass `build_test_cases.py --validate-only`) | Fabricating `accepted_risks` or `user_acceptance` without an actual user message |
+| `GVRP_Document/04-test-design/*.csv` (updating catalogues; every new row must have `Verify ...` title and `classification`: `Normal`/`Abnormal` per `docs/contracts/human-test-case-format.md`, and pass `build_test_cases.py --validate-only`; export final human workbook with `--human`) | Fabricating `accepted_risks` or `user_acceptance` without an actual user message |
 
 If you discover a defect in product code or an existing unit/web/client test that looks wrong, stop and report it as a finding rather than editing product code or modifying the existing test (`AGENTS.md` §14).
 

@@ -104,3 +104,7 @@ tools/system-test/playwright/.auth/
 # qa-runs/ is tracked (compact JSON/MD evidence only); ignore large raw logs and local env secrets
 qa-runs/**/raw-logs/
 qa-runs/**/*.local.json
+
+# Generated human-readable test deliverables (recomputable via build_test_cases.py --human)
+GVRP_Document/04-test-design/GVRP_*Test_Cases*.xlsx
+GVRP_Document/04-test-design/exports/
