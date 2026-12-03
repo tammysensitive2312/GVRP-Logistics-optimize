@@ -1,35 +1,28 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../../_shared/puml-flow-theme.puml
 title D04 optimisation job status
 
 [*] --> PENDING : POST /jobs/plan\nrow committed, engine not yet called
 
-PENDING --> PROCESSING : dispatch answered 202
+PENDING --> PROCESSING : dispatch answered 202\n(afterCommit)
 PENDING --> FAILED : engine unreachable,\nnon-202 answer, or any dispatch exception
 
 PROCESSING --> COMPLETED : POST /callbacks/complete\nsolution persisted, orders updated
-PROCESSING --> FAILED : POST /callbacks/failed
-PROCESSING --> CANCELLED : PUT /jobs\n(Entry writes CANCELLED, then asks the engine)
+PROCESSING --> FAILED : POST /callbacks/failed\n(or processing failure in completion)
+PROCESSING --> CANCELLED : PUT /jobs\n(canBeCancelled() == true; forwards cancel afterCommit)
 PROCESSING --> CANCELLED : POST /callbacks/cancelled
 
-FAILED --> COMPLETED : POST /callbacks/complete\n(accepted on purpose: a job marked FAILED by a\nprocessing error must still accept the replay)
+FAILED --> COMPLETED : POST /callbacks/complete\n(accepted on purpose so replayed completions recover)
 
 COMPLETED --> COMPLETED : duplicate completion\n(idempotent no-op)
-CANCELLED --> CANCELLED : late completion or failure\n(ignored)
+CANCELLED --> CANCELLED : late completion or failure\n(ignored; note defect #56 dispatch race)
 FAILED --> FAILED : duplicate failure\n(no-op)
 
-note right of PENDING
-  A completion callback that arrives while the row is
-  still PENDING is answered 503, not 200: the engine
-  keeps the payload and retries after about 60 s, by
-  which time the dispatch has set PROCESSING.
-end note
-
-note bottom
-  There is no transition out of FAILED other than a
-  completion callback, and no automatic retry of
-  dispatch. A cancelled job never returns to the queue.
-  canBeCancelled() == (status == PROCESSING) is the only
-  guard the cancel endpoint uses.
+note as N_CANCEL
+  Completion callbacks arriving while PENDING answer 503 (engine retries ~60 s).
+  canBeCancelled() checks (status == PROCESSING) ONLY — PENDING jobs cannot be
+  cancelled via PUT /jobs (they answer 409 0040901). No retry exists out of FAILED
+  other than a replayed completion callback.
 end note
 @enduml

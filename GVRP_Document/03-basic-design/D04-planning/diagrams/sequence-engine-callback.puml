@@ -1,7 +1,7 @@
 @startuml
-!theme plain
+!include ../../../_shared/puml-flow-theme.puml
 participant "Engine API\nCallbackService" as ENGINE
-participant "ApiKeyAuthenticationFilter" as KEY
+participant "ApiKeyAuthFilter\n& SecurityConfig" as KEY
 participant "OptimizationCallback\nController" as API
 participant "OptimizationCallback\nService" as SVC
 participant "SolutionRepository" as SR
@@ -10,45 +10,46 @@ participant "OrderStatus\nTransitionService" as ORD
 participant "EmailService" as MAIL
 database "MySQL" as DB
 
-title D04 S-3 Completion callback
+title D04 S-3 Completion callback (SEC-012 & SEC-013)
 
 ENGINE -> KEY: POST /api/v1/solutions/callbacks/complete\nX-API-Key, {job_id, solution{routes, unassigned_orders, totals, pareto}}
-alt key missing or wrong
-  KEY --> ENGINE: 401 {"error":"Unauthorized","message":"..."}
-  note right: the engine spools the payload and retries
-end
-KEY -> API: onOptimizationComplete(request)
-API -> SVC: handleCompletion(callback)
+alt X-API-Key missing
+  KEY --> ENGINE: 401 + 0040102 unified envelope\n(ROLE_ENGINE_SERVICE required)
+else X-API-Key invalid
+  KEY --> ENGINE: 401 {"error":"Unauthorized","message":"Invalid API key"}
+else valid ENGINE_SERVICE key (SEC-012)
+  KEY -> API: onOptimizationComplete(request)
+  API -> SVC: handleCompletion(callback)
 
-SVC -> DB: select job by id
-alt job not found
-  SVC --> API: 400 + 0040402 resource=jobs
-else found
-  SVC -> SR: findByJobId(job.id)
-  alt a solution already exists for this job
-    SR --> SVC: present
-    SVC --> API: 200, nothing written
-    note right: idempotency: a replayed callback never\nduplicates the solution, routes or stops
-  else
-    alt job.status == PENDING
-      SVC --> API: JobNotReadyException -> 503
-      note right: the dispatch has not committed yet;\nthe engine retries after ~60 s
-    else job.status == COMPLETED or CANCELLED
-      SVC --> API: 200, ignored
-    else job.status == PROCESSING or FAILED
-      SVC -> MAT: build solution, routes, stops,\nunassigned orders, compliance verdicts,\nPareto candidates
-      MAT -> DB: insert solutions, routes, route_stops,\nunassigned_orders, pareto_candidates
-      SVC -> ORD: assigned orders -> ON_ROUTE;\nunassigned orders -> UNASSIGNED
-      SVC -> DB: job.status=COMPLETED, completed_at
-      opt success notification
-        SVC -> MAIL: sendOptimizationSuccessEmail(userId, jobId, totals)
-        note right: best-effort; a failure is logged and swallowed
+  SVC -> DB: select job by id
+  alt job not found
+    SVC --> API: 404 + 0040402 resource=jobs
+  else found
+    SVC -> SR: findByJobId(job.id)
+    alt solution already exists
+      SR --> SVC: present
+      SVC --> API: 200 (idempotent no-op)
+    else no solution yet
+      alt job.status == PENDING
+        SVC --> API: JobNotReadyException -> 503\n(engine keeps spool & retries ~60 s)
+      else job.status == COMPLETED or CANCELLED
+        SVC --> API: 200 (ignored)
+      else job.status == PROCESSING or FAILED
+        SVC -> DB: verify every orderId & vehicleId\nbelongs to job.branchId (SEC-013)
+        alt foreign or missing order/vehicle
+          SVC --> API: CallbackRejectedException -> 422 (0040001)\n(nothing written; job NOT marked FAILED)
+        else all IDs belong to branch
+          SVC -> MAT: build solution, routes, stops,\nunassigned orders, LEZ verdicts, Pareto
+          MAT -> DB: insert solution graph
+          SVC -> ORD: assigned -> ON_ROUTE; unassigned -> UNASSIGNED
+          SVC -> DB: job.status=COMPLETED, completed_at
+          SVC -> MAIL: afterCommit completion event ->\nsendOptimizationSuccessEmail (best-effort)
+          SVC --> API: 200 OK
+        end
       end
-      SVC --> API: 200
-      API --> ENGINE: 200 OK (empty body)
     end
   end
 end
 
-note over SVC,DB: The whole method is @Transactional.\nIf persistence fails after the solution row is\nwritten, the last catch marks the job FAILED in a\nseparate transaction (afterCompletion), so the row\nis not left in PROCESSING for ever.
+note over SVC,DB: Unexpected DB/runtime failures (except 503 JobNotReadyException\nand 422 CallbackRejectedException) mark the job FAILED in\na separate afterCompletion transaction.
 @enduml

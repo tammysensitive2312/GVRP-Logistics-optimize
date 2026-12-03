@@ -24,6 +24,11 @@ Use cases: UC-D03-01 … UC-D03-06. Rules: BR-020 … BR-034.
 | — | `BulkStatusDialogComponent` | `PATCH /orders/status` with a target status |
 | — | `RoutePlanningDialogComponent` | hands the selected orders to D04 |
 
+Client payload preparation (`order-payload.utils.ts`, `ORDERS-FIX-001`): `buildOrderPayload` trims string
+fields and converts blank optional strings (`address`, `customer_phone`, `delivery_notes`, time windows)
+to `null`; `clearStaleCoordinates` clears stale `latitude`/`longitude` on edit whenever the address text
+changed without re-picking coordinates on the map.
+
 The table and the dialogs live inside the main layout rather than on their own route, so an order cannot be
 linked to directly. The only deep links in the client are `/jobs/:id` (D04) and `/?solution=<id>` (D09).
 
@@ -36,11 +41,11 @@ Six endpoints, `ROLE_PLANNER`, all branch-scoped.
 | Method | Path | Request | Success | Notes |
 |---|---|---|---|---|
 | POST | `/api/v1/orders` | `OrderInputDTO` (group `OnCreate`) | `200 OrderDTO` | geocodes when coordinates are absent |
-| GET | `/api/v1/orders` | `page`=0, `size`=10, `date`, `status`, `search` | `200 PageResponse<OrderDTO>` | sorted by `created_at` **descending** (the JPQL `ORDER BY`), with `id` descending appended by the `Pageable` |
-| GET | `/api/v1/orders/{orderId}` | — | `200 OrderDTO` | |
-| PUT | `/api/v1/orders/{orderId}` | `OrderInputDTO` (group `OnUpdate`) | `200 OrderDTO` | full replacement of the editable fields |
-| POST | `/api/v1/orders/import` | `multipart/form-data`, `@ModelAttribute OrderImportRequest` | `200 ImportResultDTO` | see §4 |
-| PATCH | `/api/v1/orders/status` | `BulkUpdateOrderStatusRequest` | `200 BulkUpdateOrderStatusResponse` | lenient batch, see §5 |
+| GET | `/api/v1/orders` | `page=0`, `size=10`, `date`, `status`, `search` | `200 PageResponse<OrderDTO>` | `PaginationUtils` enforces `page >= 0`, `1 <= size <= 25 000` (`400 0040002`); ordered by `id` descending |
+| GET | `/api/v1/orders/{orderId}` | — | `200 OrderDTO` | foreign/unknown ID returns `404` (`0040402`) |
+| PUT | `/api/v1/orders/{orderId}` | `OrderInputDTO` (group `OnUpdate`) | `200 OrderDTO` | full replacement of editable fields; branch lookup runs before geocoding |
+| POST | `/api/v1/orders/import` | `multipart/form-data`, `@ModelAttribute OrderImportRequest` | `200 ImportResultDTO` | `FileValidationUtils` + `SEC-LOW-001` ceilings; see §4 |
+| PATCH | `/api/v1/orders/status` | `BulkUpdateOrderStatusRequest` | `200 BulkUpdateOrderStatusResponse` | lenient batch (`SEC-014` non-disclosure); see §5 |
 
 ### `OrderInputDTO`
 
@@ -54,7 +59,7 @@ Six endpoints, `ROLE_PLANNER`, all branch-scoped.
 | `latitude` / `longitude` | −90…90 / −180…180, both or neither |
 | `demand` | `@NotNull`, ≥ 0.01 |
 | `service_time` | ≥ 0, optional |
-| `time_window_start` / `time_window_end` | `LocalTime`, optional |
+| `time_window_start` / `time_window_end` | `LocalTime`, optional; must specify both or neither (`ORDERS-FIX-001`), and start must not be after end |
 | `priority` | ≥ 1, optional |
 | `delivery_notes` | ≤ 1000 |
 | `required_skills` | set of `VehicleSkill` |
@@ -69,96 +74,79 @@ Coordinates and geocoding, in the implemented order:
    `field: address` and the message *Could not find coordinates for this address. Pick the location on the
    map or enter latitude and longitude.*
 
-On **update**, the branch-scoped lookup happens before `resolveCoordinates`, so a foreign id never triggers a
-geocoding call (BR-024). On **create** the order of the two calls is reversed relative to the address check:
-`resolveCoordinates` runs first, so a payload with neither coordinates nor address is answered with the
-"address required" detail rather than the generic business-rule message.
+On **update**, `validateBusinessLogic` and the branch-scoped lookup (`findByIdAndBranchId`) run before
+`resolveCoordinates`, so a foreign ID (`404`) never triggers a geocoding call (BR-024).
 
 ### Listing
 
-`search` matches `order_code`, `customer_name` and `address` case-insensitively; the query is a repository
-method, not a `LIKE` built by the controller. Filters are applied in the query, so paging is consistent with
-the filter set. An unparseable `date` (`yyyy-MM-dd`) or `status` token is `400` + `0040001` with
-`field: date` / `field: status`. There is no maximum `size`, no sort parameter, and no total-count cap.
+`search` matches `order_code`, `customer_name` and `address` case-insensitively via repository query.
+Filters are applied in SQL/JPQL so totals and pages stay consistent. An unparseable `date` (`yyyy-MM-dd`)
+or unknown `status` produces `400` (`0040005` / `0040001`), and out-of-range `page` or `size`
+(`page < 0`, `size < 1`, or `size > 25 000`) answers `400` + `0040002` (`PaginationUtils`).
 
 ---
 
-## 3. Errors
+## 3. Errors & open defects
 
 | Situation | Status | Body |
 |---|---|---|
-| invalid field, or `status`/`id` sent on create | 400 | `0040001`, one detail per field |
-| one coordinate without the other | 400 | `0040001`, `field: latitude` |
-| no coordinates and no address | 400 | `0040001`, `resource: orders` |
-| geocoding miss | 400 | `0040001`, `field: address` |
-| time window start after end | 400 | `0040001`, `resource: orders` |
-| unknown or foreign order id | **400** | `0040402`, `resource: orders` |
-| invalid `status` value in `PATCH` | 400 | `0040001` |
-| duplicate `order_code` in the branch | **500** | `0050001` — the unique index rejects the insert and `DataIntegrityViolationException` is unhandled |
-| illegal transition inside `PATCH` | `200` | the row appears in `failed[]`, not as an error response |
+| invalid field, half-specified time window (`ORDERS-FIX-001`), `status`/`id` on create | `400` | `0040001`, detail naming field or `resource: orders` |
+| one coordinate without the other | `400` | `0040001`, `field: latitude` |
+| no coordinates and no address, or time window start after end | `400` | `0040001`, `resource: orders` |
+| geocoding miss | `400` | `0040001`, `field: address` |
+| out-of-range `page` / `size` | `400` | `0040002` (`PaginationUtils`, `1 <= size <= 25 000`) |
+| import file > `10 MB` (`FileValidationUtils`) | `400` | `0040003` (`FILE_SIZE_EXCEEDED`) |
+| import > `25 000` rows or > `5 000` geocode rows (`SEC-LOW-001`, `PR #51`) | `400` | `0040001`, `field: file` |
+| unknown or foreign order/branch ID | **`404`** | `0040402`, `resource: orders` or `branches` (`ResourceNotFoundException`) |
+| duplicate `order_code` in the branch | **`500`** | `0050001` — **known defect `#57`** (DB unique index rejects insert, unhandled) |
+| illegal transition inside `PATCH` | `200` | row appears in `failed[]`, not an error response |
 
-"Unknown id is `400`, not `404`" is not a mistake in this table: `OrderService` throws
-`DataInvalidException` with the `0040402` code, and the handler maps that class to `400`
-(`03-basic-design/common/README.md` §5). BR-024/BR-033 state `404`; the implemented status is `400`.
+### Resolved vs open defects
 
-### Two defects worth naming
-
-1. **A half-specified time window is accepted.** `OrderService.validateBusinessLogic` builds the detail
-   *"Time Window must have both start and end times, or neither."* and then never throws it — the
-   `List.of(...)` expression's value is discarded. A payload with only `time_window_start` passes validation
-   and is stored. The import path computes the same rule as a string and does return it, so a row can be
-   rejected on import and accepted through `POST /orders`. Status `VERIFIED` by reading both methods.
-2. **A duplicate order code is a `500`.** Nothing pre-checks `(branch_id, order_code)` on create or update;
-   the insert fails on the unique index. The create dialog only reports a server error.
+* **Resolved (`ORDERS-FIX-001`, `6913391`):** `OrderService.validateBusinessLogic` previously built and discarded the exception on a half-specified time window; it now **throws `DataInvalidException` (`400`, `0040001`)** matching the import path.
+* **Known defect (`#57`):** `OrderService.createOrder` / `updateOrdersById` does not pre-check or catch `(branch_id, order_code)` uniqueness, so duplicate `order_code` within a branch fails with `500` instead of `409`.
+* **Known defect (`#59`):** `JsonFileParser` / `OrderImportService` expects `camelCase` JSON field names (mismatching the API's `snake_case` convention) and echoes `raw_data` in `ImportError` rows.
 
 ---
 
-## 4. Import
+## 4. Import (`OrderImportService` & `FileValidationUtils`)
 
-`POST /api/v1/orders/import`, `multipart/form-data`, bound with `@ModelAttribute` (not a JSON body).
+`POST /api/v1/orders/import`, `multipart/form-data`, bound with `@ModelAttribute`.
 
 | Form field | Meaning |
 |---|---|
-| `delivery_date` | required; applied to every row that has none |
+| `delivery_date` | required (`@NotNull`); applied to every row that has none |
 | `service_time` | applied to every row that has none |
-| `file` | a CSV **or JSON** file |
+| `file` | a `.csv` **or `.json`** file (`<= 10 MB` checked by `FileValidationUtils`) |
 | `text_data` | pasted rows, mutually exclusive with `file` |
 | `overwrite_existing` | when true, a matching `order_code` is updated instead of skipped |
-| `skip_validation_errors` | when true, valid rows are saved and bad rows are reported |
+| `skip_validation_errors` | when true, valid rows are saved and invalid rows are returned in `errors[]` |
 
-Sending both inputs, or neither, is rejected with `400` + `0040002` and `field: file`. The request DTO also
-builds a `choice` code, and `case 4` of the service's switch throws a simulated `RuntimeException`; that branch
-is unreachable because `getChoice()` only returns 0…3. It is leftover debug code, not a feature.
+Input & format validation:
 
-**XLSX is not supported.** The parser selects on the file extension and accepts only `.csv` and `.json`;
-anything else answers `400` + `0040002` with the message *Định dạng file không hỗ trợ (chỉ CSV/JSON).* — in
-Vietnamese, unlike every other error in the API. BR-025 says CSV **or XLSX**, which is wrong: correct it when
-next touching that file.
+* Sending both `file` and `text_data`, or neither, fails with `400` + `0040002` (`field: file`). (Dead `case 4` debug branch exists in code, unreachable because `getChoice()` only returns `0…3`.)
+* Only `.csv`, `.json`, and pasted text are supported (no `.xlsx`, matching BR-025). Any other file extension rejects with `400` + `0040002` (`field: file`; note the error message string in code is currently Vietnamese: *"Định dạng file không hỗ trợ (chỉ CSV/JSON)."*).
+* Upload size ceiling: **`10 MB`** (`FileValidationUtils`, `400` + `0040003`).
 
-Row processing, once parsed:
+Pre-geocode & pre-write ceilings (`SEC-LOW-001`, `PR #51`):
 
-1. fill `service_time` and `delivery_date` from the request when the row has neither;
-2. geocode the address when coordinates are missing — one HTTP call per row, sequential, inside the request
-   thread;
-3. bean-validate with the `OnCreate` group; **only the first violation of a row** is reported;
-4. apply the business rules (address-or-coordinates, time window);
-5. if any error row exists and `skip_validation_errors` is not `true`, return `success:false`,
-   `imported_count:0` and the error table — nothing is written, because the method returns before the save
-   loop;
-6. otherwise save: insert new codes, update existing codes when `overwrite_existing`, skip them otherwise;
-   a row that fails at the database is appended to `errors[]` and the loop continues.
+* Before calling `GeocodingService` or writing to the database, `enforceImportLimits` checks:
+  * total rows (`rawOrders.size() + parseErrors.size()`) `<= gvrp.import.max-rows` (**default `25 000`**);
+  * rows requiring geocoding `<= gvrp.import.max-geocode-rows` (**default `5 000`**).
+* Exceeding either ceiling throws `DataInvalidException` (`400`, `0040001`, `field: file`).
 
-`ImportResultDTO` = `{success, imported_count, skipped_count, total_records, requires_confirmation, errors[]}`,
-each error being `{line_number, order_code, field, error_message, raw_data}`. `requires_confirmation` is
-always `false`: the two-phase "review then confirm" flow that the field implies is not implemented — the
-client re-submits the same file with `skip_validation_errors=true`.
+Row processing once within ceilings:
 
-Because geocoding is per row and sequential, an import with no coordinates is bounded by the Goong API, not
-by the database. There is no request-size or row-count limit beyond the servlet default.
+1. fill `service_time` and `delivery_date` from the request when absent;
+2. geocode the address sequentially when coordinates are missing;
+3. bean-validate with `OnCreate` (first violation reported);
+4. check `OrderImportService.validateBusinessLogic` (address/coords + time windows);
+5. if `errors` is non-empty and `!skip_validation_errors`, return `200 ImportResultDTO` (`success: false`, `imported_count: 0`, `requires_confirmation: false`) without writing anything;
+6. otherwise persist (insert or overwrite by `(branch_id, order_code)`).
 
 ---
 
-## 5. Bulk status change
+## 5. Bulk status change (`SEC-014`)
 
 `PATCH /api/v1/orders/status` with `{ids: [...], status: "ON_ROUTE"}`.
 
@@ -166,35 +154,30 @@ by the database. There is no request-size or row-count limit beyond the servlet 
 |---|---|
 | transition legal | element of `updated[]` as `{id, status}` |
 | transition illegal | element of `failed[]` as `{id, order_code, reason}` |
-| unknown or foreign id | element of `failed[]`, reason `Order not found in this branch` |
-| request itself invalid (empty list, unknown status) | `400` |
+| unknown or foreign id | element of `failed[]` as `{id, order_code: null, reason: "Order not found in this branch"}` (`SEC-014` non-disclosure: never echoes a foreign order's `order_code`) |
+| request itself invalid (empty list, unknown status) | `400` (`0040001`) |
 
-Every input id appears in exactly one list, the call is `200` whenever the request is well formed, and rows
-are flipped with a single `UPDATE … WHERE id IN (…)` per partition. Foreign ids are not distinguished from
-missing ones in the reason string, which is the intended non-disclosure.
+Every input ID appears in exactly one output list, returning `200 OK`.
 
 ---
 
 ## 6. Data touched
 
-`orders` (all six endpoints), `branches` (read, for the create path), `route_stops.order_id` (read-only here;
-the FK is `SET NULL` on delete, so deleting an order leaves its stop behind — `02-system-design/05-data-architecture.md`
-§3.5). Status values are the six-token enum in `state-order-status.puml`.
-
-The order row carries `location POINT` and `required_skills JSON`; neither is exposed as a column in the
-table. `delivery_date` is `DATE`, not a timestamp, which is why one planning job covers exactly one date
-(BR-062).
+`orders` (all six endpoints), `branches` (read, for create/import), `route_stops.order_id` (FK `SET NULL` on
+order deletion — `02-system-design/05-data-architecture.md` §3.5). Status transitions follow
+[state-order-status.svg](diagrams/state-order-status.svg).
 
 ## Sources
 
 `GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/controller/OrderController.java`,
 `.../service/orders/{OrderService,OrderStatusTransitionService,OrderImportService}.java`,
 `.../service/integration/file/{CsvFileParser,JsonFileParser,TextDataParser}.java`,
+`.../util/{FileValidationUtils,PaginationUtils,AppConstant}.java`,
 `.../service/GeocodingService.java`, `.../mapper/OrderMapper.java`,
 `.../dto/request/{OrderInputDTO,OrderImportRequest,BulkUpdateOrderStatusRequest}.java`,
 `.../dto/response/{OrderDTO,ImportResultDTO,ImportError,BulkUpdateOrderStatusResponse}.java`,
 `.../entity/enums/OrderStatus.java`, `.../repository/OrderRepository.java`,
-`.../exception/GlobalExceptionHandler.java`,
-`GVRP_Entry_client_v2/src/app/features/main/**` (orders section, filters, table, dialogs),
-`GVRP_Entry_client_v2/src/app/core/services/api.service.ts`,
+`.../exception/{GlobalExceptionHandler,ResourceNotFoundException}.java`,
+`GVRP_Entry_client_v2/src/app/features/main/**`,
+`GVRP_Entry_client_v2/src/app/shared/utils/order-payload.utils.ts`,
 `01-requirements/03-business-rules.md` (BR-020…BR-034).

@@ -1,28 +1,25 @@
 @startuml
+!include ../../../_shared/puml-flow-theme.puml
 ' ============================================================
 '  GVRP Engine API - algorithm decision flow (Activity)
 ' ============================================================
-skinparam shadowing false
-skinparam defaultFontName "Segoe UI"
-skinparam ActivityBackgroundColor #ECF0F1
-skinparam ActivityBorderColor #34495E
-skinparam ActivityDiamondBackgroundColor #FEF9E7
-skinparam ArrowColor #2C3E50
 
 title GVRP Engine — decision flow inside optimize()
 
 start
+:Authenticate request (ServiceKeyFilter X-Engine-Key)\n& validate EngineLimits (maxOrders=25k, maxIterations=20k, maxThreads=16);
 :Receive EngineOptimizationRequest;
-:prepareContext() → OptimizationContext;
+:prepareContext() -> OptimizationContext;
 :validateConfig()\n(costWeight + co2Weight > 0);
+:Start SolverDeadline\n(maxRuntimeSeconds = 7200 default);
 
 if (enableParetoAnalysis == true ?) then (Pareto)
   :DENSE matrix (mask = null);
-  :ParetoWeightSampler.generate(N=4, p=2.0)\n→ 5 weight-point;
+  :ParetoWeightSampler.generate(N=4, p=2.0)\n-> 5 weight points;
   partition "For each weight point" {
     :clone config + set (costWeight, co2Weight);
     :buildGreenVRP();
-    :Jsprit.searchSolutions();
+    :Jsprit.searchSolutions()\n(checks SolverDeadline.shouldStop());
     :compute SolutionMetrics;
   }
   :buildParetoFrontier()\n(drop dominated solutions);
@@ -31,28 +28,28 @@ else (Weighted - default)
   if (orders >= 1000\nand C > 1 ?) then (eligible)
     :K-means (seed 42);
     :ClusterMergeService.merge()\n(merge small-demand clusters);
-    :VehicleClusterAssigner.assign()\n(quota theo demand);
-    :MatrixMask.fromClusters()\n→ SPARSE matrix (block-diagonal);
+    :VehicleClusterAssigner.assign()\n(quota by cluster demand);
+    :MatrixMask.fromClusters()\n-> SPARSE matrix (block-diagonal);
   else (small job)
-    :mask = null → dense matrix;
+    :mask = null -> dense matrix;
   endif
   :calculateDistanceMatrix()\n(GraphHopper, failed pair = SENTINEL);
-  :buildGreenVRP()\n(cost = fuel·w_cost + CO2·w_co2);
-  :createAlgorithm()\n+ constraints;
+  :buildGreenVRP()\n(cost = fuel * w_cost + CO2 * w_co2);
+  :createAlgorithm()\n+ hard constraints;
   note right
     Hard constraints:
-    • NoPrunedEdge (blocks sentinel edges)
-    • MaxDistance (theo xe)
-    • ClusterRoute (when clusters exist)
+    - NoPrunedEdge (blocks sentinel edges)
+    - MaxDistance (per vehicle)
+    - ClusterRoute (when clusters exist)
   end note
-  :Jsprit.searchSolutions()\n(snapshot updated every 50 iterations);
+  :Jsprit.searchSolutions()\n(snapshot every 50 iterations;\nchecks SolverDeadline.shouldStop());
 endif
 
 if (isCancelRequested() ?) then (yes)
   :throw JobCancelledException;
-  :sendCancelledCallback();
+  :sendCancelledCallback(X-API-Key);
   stop
-else (no)
+else (no / or runtime cap hit)
 endif
 
 :assertNoSentinelEdgeTraversed()\n(fail-loud final safety net);
@@ -61,8 +58,8 @@ endif
 :OptimizationResult (single | pareto);
 
 :markTerminal(COMPLETED);
-:ResultSpool.store() → pending/;
-:CallbackService.deliver() → Entry API;
+:ResultSpool.store() -> pending/;
+:CallbackService.deliver(X-API-Key) -> Entry API;
 
 stop
 @enduml

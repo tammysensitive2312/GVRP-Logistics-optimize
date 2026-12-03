@@ -214,7 +214,7 @@ Diagram: [use-case-D04.svg](diagrams/use-case-D04.svg) — source [use-case-D04.
   them `CANCELLED` and forwards cancel requests with `X-Engine-Key` after commit (`afterCommit()`) →
   `204`. *Known defect (`#56`):* concurrent `EngineApiClientImpl.updateJobStatus` can overwrite
   `CANCELLED` back to `PROCESSING` on a dispatch race.
-- **Alternatives:** a job not `PENDING`/`PROCESSING` (`!canBeCancelled()`) → `409` (`0040901`); a
+- **Alternatives:** a job not `PROCESSING` (`!canBeCancelled()`, including `PENDING`) → `409` (`0040901`); a
   foreign id → `404`.
 - **Rules:** BR-064, BR-069. **API:** `PUT /api/v1/jobs`.
 

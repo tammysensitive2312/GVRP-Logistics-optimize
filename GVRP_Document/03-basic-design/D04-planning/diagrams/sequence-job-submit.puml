@@ -1,5 +1,5 @@
 @startuml
-!theme plain
+!include ../../../_shared/puml-flow-theme.puml
 actor Planner
 participant "Route planning dialog" as UI
 participant "OptimizationJobController\n/api/v1/jobs" as API
@@ -13,54 +13,61 @@ title D04 S-1 Submit a planning job
 
 Planner -> UI: select orders, vehicles, goal, speed,\ntime-window mode, Pareto flag, seed
 UI -> API: POST /api/v1/jobs/plan
-API -> SVC: submitJob(request, branchId, userId)
+API -> API: Bean validation (@NotEmpty & @Size(min=1)\non order_ids, vehicle_ids)
+alt missing or empty ID lists
+  API --> UI: 400 + 0040001
+else valid bean input
+  API -> SVC: submitJob(request, branchId, userId)
 
-SVC -> DB: count jobs of the branch in PROCESSING
-alt count >= 3
-  SVC --> API: 400 + 0040903 resource=jobs
-  API --> UI: "branch reached job limit"
+  SVC -> DB: count branch jobs in PENDING or PROCESSING (R-1)
+  alt active count >= 3
+    SVC --> API: 400 + 0040903 resource=jobs
+    API --> UI: "branch reached job limit"
+  else within cap
+    SVC -> DB: load orders & check branch ownership (SEC-017)
+    alt missing or foreign order ID
+      SVC --> API: 404 + 0040402 (no field, SEC-017)
+    else order not SCHEDULED
+      SVC --> API: 409 + 0040901 (up to 10 codes)
+    else order missing coordinates
+      SVC --> API: 400 + 0040001 field=location
+    else orders valid
+      SVC -> DB: load vehicles & check branch ownership (SEC-017)
+      alt missing or foreign vehicle ID
+        SVC --> API: 404 + 0040402 (no field, SEC-017)
+      else not AVAILABLE or missing depot
+        SVC --> API: 409 + 0040901
+      else vehicles valid
+        SVC -> SVC: requireSingleServiceDate(orders)
+        alt multiple delivery dates
+          SVC --> API: 400 + 0040001 field=deliveryDate
+        else single date
+          SVC -> LEZ: compile(branchId, serviceDate, vehicles, orders)
+          LEZ --> SVC: CompiledRestrictions
+          SVC -> SVC: drop depot-banned vehicles
+          alt no usable vehicle remains
+            SVC --> API: 400 + 0040001 resource=vehicles
+          else usable vehicles remain
+            SVC -> DB: insert optimization_jobs (status=PENDING,\ninput_data, lez_snapshot)
+            SVC -> SVC: register afterCommit dispatch hook
+            SVC --> API: OptimizationJobDTO (PENDING)
+            API --> UI: 202 Accepted
+
+            SVC -> ENG: afterCommit -> submitOptimizationAsync(jobId, req)
+            ENG -> ENGINE: POST /api/v1/optimization\n(header: X-Engine-Key)
+            alt 202 Accepted
+              ENGINE --> ENG: {external_job_id}
+              ENG -> DB: status=PROCESSING, started_at, external_job_id
+            else 4xx / 5xx / timeout
+              ENGINE --> ENG: error
+              ENG -> DB: status=FAILED, completed_at, error_message
+            end
+          end
+        end
+      end
+    end
+  end
 end
 
-SVC -> DB: load orders by id and branch
-alt an order is missing, foreign, or not SCHEDULED
-  SVC --> API: 400 + 0040402 or 0040901\nmessage names up to 10 order codes
-end
-
-SVC -> DB: load vehicles by id and branch
-alt a vehicle is missing or foreign
-  SVC --> API: 400 + 0040402 resource=vehicles
-end
-
-SVC -> SVC: requireSingleServiceDate(orders)
-alt two or more delivery dates
-  SVC --> API: 400 + 0040001 field=deliveryDate
-end
-
-SVC -> LEZ: compile(branchId, serviceDate, vehicles, orders)
-LEZ --> SVC: CompiledRestrictions
-SVC -> SVC: drop vehicles banned all day at their depot
-alt every vehicle unusable
-  SVC --> API: 400 + 0040001 resource=vehicles\n"No usable vehicle: every depot lies in a zone that bans the vehicle all day"
-end
-
-SVC -> DB: insert optimisation_jobs\nstatus=PENDING, input_data, lez_snapshot
-SVC -> SVC: register afterCommit hook
-SVC --> API: OptimizationJobDTO (status PENDING)
-API --> UI: 202 Accepted
-
-note over SVC: The 202 only means "queued".\nThe transaction has not committed when the\ncontroller returns, so the status in the response\nis PENDING, never PROCESSING.
-
-SVC -> ENG: afterCommit -> submitOptimizationAsync(jobId, engineRequest)
-ENG -> ENGINE: POST /optimization
-alt 202
-  ENGINE --> ENG: {external_job_id}
-  ENG -> DB: status=PROCESSING, started_at, external_job_id
-else 4xx/5xx/timeout/any exception
-  ENGINE --> ENG: error
-  ENG -> DB: status=FAILED, completed_at, error_message
-end
-
-note over SVC,DB: The dispatch is best-effort: one attempt, no retry, no outbox.\nA FAILED row is visible to the planner but is never re-sent.
-
-note over API: RoutePlanningRequest has no bean validation:\norderIds and vehicleIds may be null or empty, and an\nempty job is created and dispatched.\nASSUMPTION: this is a defect, not an intended feature.
+note over SVC,DB: 202 means queued only; Engine dispatch executes after\ncommit. Dispatch is best-effort (single attempt; see defect #56\nfor concurrent cancel/dispatch status race).
 @enduml

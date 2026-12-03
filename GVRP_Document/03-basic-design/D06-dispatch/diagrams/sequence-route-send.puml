@@ -1,5 +1,5 @@
 @startuml
-!theme plain
+!include ../../../_shared/puml-flow-theme.puml
 actor Planner
 participant "Send route dialog" as UI
 participant "RouteSendController\n/api/v1/routes" as API
@@ -8,39 +8,48 @@ participant "RouteComplianceService" as LEZ
 participant "Engine API\n/optimization/legs" as ENGINE
 database "MySQL" as DB
 
-title D06 S-1 Send a route to a driver
+title D06 S-1 Send a route to a driver (SEC-018)
 
 Planner -> UI: pick revision, route, driver
 UI -> API: POST /api/v1/routes/{id}/send\n{solutionId, driverUserId}
 API -> SVC: sendRoute(routeId, request)
-SVC -> DB: route (row lock), solution with details
-alt route not in solution / solution not SUCCESS or PARTIAL_SUCCESS /\nforeign branch / no delivery stop / not an enabled driver of the branch
-  SVC --> API: 400 (0040001), or 400 (0040402) for an unknown id
-else checks pass
-  SVC -> LEZ: orders of the solution
-  alt several delivery dates
-    SVC --> API: 422 LEZ_MIXED_DATES
-  else one date
-    SVC -> LEZ: currentFor(solution)
-    opt branch has zones
-      opt a leg has no stored geometry
-        SVC -> ENGINE: POST /legs (one call per route)
-        alt engine unreachable
-          SVC --> API: 502, no send row
+
+SVC -> DB: find solution (branch-scoped) &\ncheck route membership BEFORE lock (SEC-018)
+alt unknown/foreign solution or route not in solution
+  SVC --> API: 404 + 0040402
+else solution & membership verified
+  SVC -> DB: acquire route row lock (findWithLockById)
+  alt solution not SUCCESS/PARTIAL_SUCCESS or route has no delivery stops
+    SVC --> API: 400 + 0040001
+  else route sendable
+    SVC -> DB: load driver (branch-scoped, role=DRIVER, enabled=true)
+    alt missing / foreign / disabled / non-driver user
+      SVC --> API: 404 + 0040402 (SEC-018)
+    else eligible driver
+      SVC -> LEZ: check orders' delivery dates
+      alt several delivery dates
+        SVC --> API: 422 LEZ_MIXED_DATES
+      else one date
+        SVC -> LEZ: currentFor(solution)
+        opt branch has zones
+          opt any leg lacks stored geometry
+            SVC -> ENGINE: POST /api/v1/optimization/legs\n(header: X-Engine-Key)
+            alt engine unreachable / 401 / 5xx
+              SVC --> API: 502 + 0050002 (fail-closed, no send row)
+            end
+          end
+          SVC -> LEZ: check + certify route (verdict saved)
+          alt violations
+            SVC --> API: 422 + 0042201 (codes, seq, zones;\nverdict & fetched legs commit)
+          end
+        end
+        SVC -> DB: flip CURRENT -> SUPERSEDED,\nsaveAndFlush new CURRENT, re-count
+        alt count != 1 (concurrent send lost)
+          SVC --> API: 409 + 0040901 (latest send id)
+        else count == 1
+          SVC --> API: 200 RouteSendDTO
         end
       end
-      SVC -> LEZ: check + certify route (verdict written)
-      alt violations
-        SVC --> API: 422 naming codes, seq, zones\n(verdict and fetched legs committed)
-      end
-    end
-    SVC -> DB: CURRENT sends of the route -> SUPERSEDED
-    SVC -> DB: insert route_sends (CURRENT)
-    SVC -> DB: count CURRENT sends of the route
-    alt count != 1 (concurrent send)
-      SVC --> API: 409 + latest send id
-    else
-      SVC --> API: 200 RouteSendDTO
     end
   end
 end

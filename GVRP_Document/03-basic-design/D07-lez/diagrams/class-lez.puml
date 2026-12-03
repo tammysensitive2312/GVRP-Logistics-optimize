@@ -1,60 +1,61 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../../_shared/puml-styling.puml
 title D07 low-emission zones — main classes
 
 package "Controllers" {
-  class ZoneTemplateController
-  class BranchZoneController
-  class LezMembershipController
-  class LezComplianceController
+  class ZoneTemplateController <<Controller>>
+  class BranchZoneController <<Controller>>
+  class LezMembershipController <<Controller>>
+  class LezComplianceController <<Controller>>
 }
 
 package "Services (service/lez)" {
-  class ZoneTemplateService
-  class ZoneService
-  class ZoneMembershipService
-  class ComplianceReadService
-  class RouteComplianceService
-  class RestrictionCompiler
-  class RuleValidator
-  class RuleEvaluator
-  class ComplianceChecker <<static>>
-  class GeoJsonGeometryParser <<static>>
+  class ZoneTemplateService <<Service>>
+  class ZoneService <<Service>>
+  class ZoneMembershipService <<Service>>
+  class ComplianceReadService <<Service>>
+  class RouteComplianceService <<Service>>
+  class RestrictionCompiler <<Service>>
+  class RuleValidator <<Service>>
+  class RuleEvaluator <<Service>>
+  class ComplianceChecker <<Engine>>
+  class GeoJsonGeometryParser <<Engine>>
 }
 
 package "Entities" {
-  class ZoneTemplate {
+  class ZoneTemplate <<Entity>> {
     code, name, jurisdiction
     geometry : MultiPolygon
     version
   }
-  class ZoneRuleTemplate {
+  class ZoneRuleTemplate <<Entity>> {
     templateVersion
     selector, schedule
     effectiveFrom, effectiveTo
   }
-  class BranchZone {
+  class BranchZone <<Entity>> {
     mode : LINKED | COPIED
     name, geometry (COPIED only)
     sourceTemplateVersion
     acknowledgedTemplateVersion
     enabled
   }
-  class BranchZoneRule {
+  class BranchZoneRule <<Entity>> {
     selector, schedule
     effectiveFrom, effectiveTo
   }
-  class VehiclePermit {
+  class VehiclePermit <<Entity>> {
     permitNo, schedule
     validFrom, validTo
   }
-  class Route {
+  class Route <<Entity>> {
     lezStatus, lezCheckedAt
     lezRulesetHash, lezViolations
   }
 }
 
-class CompiledRestrictions <<value>> {
+class CompiledRestrictions <<DTO>> {
   zones, vehicleRestrictions
   orderZones, unusableVehicles
   hash

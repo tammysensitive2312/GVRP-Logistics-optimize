@@ -13,7 +13,7 @@ Use cases: UC-D05-01 … UC-D05-05. Rules: BR-041 … BR-046 (Pareto), BR-090 �
 
 ---
 
-## 1. Screens
+## 1. Screens & known UI watchlists
 
 | Route | Component | Purpose |
 |---|---|---|
@@ -24,6 +24,11 @@ Use cases: UC-D05-01 … UC-D05-05. Rules: BR-041 … BR-046 (Pareto), BR-090 �
 
 The Pareto tab appears only when the active solution's job has candidates. The active solution is held in the
 client's `SolutionStore`; it is opened from `/jobs` (D04) or from a deep link (D09).
+
+Watchlist / open GitHub issues:
+
+* **Known defect (`#55`):** `ParetoViewComponent` reads error properties incompatible with the normalised object emitted by `errorInterceptor`, degrading inline error feedback on apply failures.
+* **Open UX/A11y item (`#61`):** manual route editing UX & accessibility improvements tracked for `RouteViewComponent`.
 
 ---
 
@@ -61,28 +66,20 @@ Seven endpoints, `ROLE_PLANNER`, branch-scoped (BR-090). All live under `/api/v1
 See `sequence-save-revision.puml` and `state-route-edit-session.puml`.
 
 * **Client edit session (`RouteViewComponent`):** `Customize` clones routes into editable `draftRoutes` (only `ORDER` stops are draggable; 30-step Undo stack). Each drag or Undo marks the preview stale and debounces `evaluate` by 350 ms; `Save revision` stays disabled until a fresh feasible preview returns without errors, and `409` offers `Load latest` via `GET /latest-revision`.
+* **Validation (both calls):** tenant ownership of `baseSolutionId` runs first (`404` `0040402` if missing or foreign); a plan that repeats an order/vehicle, includes a foreign vehicle, or alters the base planned order set answers `400` (`0040001`, BR-094).
+* **Evaluate:** Entry calls Engine `POST /api/v1/optimization/evaluate` carrying `X-Engine-Key` (`EngineApiClientImpl`); Engine returns recalculated totals, violations, and feasibility, and Entry adds its own pre-checks (`OVER_CAPACITY`, `SKILL_MISMATCH`) plus LEZ violations from the branch's **current** restrictions. Engine timeout, 5xx, or `401` maps to **`502` (`0050002`, `EngineUnavailableException`)**.
+* **Save:** the base must still be the latest revision, else `409` with the latest id (`RevisionConflictException`, message *"… Latest revision id: N"*). The plan is evaluated again server-side; `!feasible` or any hard violation other than `UNASSIGNED_INCREASE` throws **`422` + `0042201`** (`UnprocessablePlanException`). Otherwise a new solution row is inserted (`type = MANUAL_EDITED`, `parent_solution_id = base`, status `SUCCESS` or `PARTIAL_SUCCESS`), with its routes certified for LEZ.
 
-* **Validation (both calls):** a plan that repeats an order, or drops an order that was planned in the base,
-  answers `400` (BR-094).
-* **Evaluate:** the engine's `POST /optimization/evaluate` returns totals, violations and feasibility; the
-  Entry API adds its own capacity violations and LEZ violations computed with the branch's **current**
-  restrictions. An unreachable engine is `502`.
-* **Save:** the base must still be the latest revision, else `409` with the latest id
-  (`RevisionConflictException`, message *"… Latest revision id: N"*). The plan is evaluated again
-  server-side; `!feasible` or any violation other than `UNASSIGNED_INCREASE` is `422` + `0042201`. Otherwise
-  a new solution row is inserted with `type = MANUAL_EDITED`, `parent_solution_id = base`, status
-  `SUCCESS` or `PARTIAL_SUCCESS` (by unassigned count), and its routes certified for LEZ.
+---
 
 ## 4. Pareto apply
 
 See `sequence-pareto.puml`. `ParetoService.apply` (BR-044) checks, in this order:
 
-1. the candidate belongs to the job behind the solution, in the caller's branch — otherwise `400` + `0040402`
-   (BR-044 says `404`);
+1. the solution belongs to the caller's branch and the candidate belongs to the job behind the solution — otherwise **`404` + `0040402`** (`ResourceNotFoundException`);
 2. the base is the latest revision — otherwise `409` with the latest id;
 3. the candidate is already the base's active candidate — `200` with the base, nothing saved;
-4. the candidate is `FRONTIER` and serves the same order set — otherwise `422` (`ORDER_SET_DIFFERS` for the
-   order set);
+4. the candidate is `FRONTIER` and serves the same order set — otherwise `422` (`0042201`, `ORDER_SET_DIFFERS` for order-set mismatch);
 5. insert the `PARETO_ALTERNATIVE` child and certify its routes for LEZ.
 
 The client never recomputes cost or CO₂ for the chart (BR-046).
@@ -93,12 +90,11 @@ The client never recomputes cost or CO₂ for the chart (BR-046).
 
 | Situation | Status | Code |
 |---|---|---|
-| unknown or foreign solution, unknown candidate | **400** | `0040402` — `SolutionService`, `RouteCustomizationService` and `ParetoService` throw `DataInvalidException`, which the handler maps to `400` (BR-044/BR-090 say `404`) |
-| order or vehicle repeated, or the plan's order set differs from the base (*v1 excludes adding or removing stops*) | 400 | `0040001` |
-| an order id of the plan does not exist | 400 | `0040402`, `resource` = *Orders [ids]* |
-| base is not the latest revision | 409 | `0040901` with the latest id in the message |
-| infeasible plan / hard violation / non-frontier candidate / different order set | 422 | `0042201` |
-| engine unavailable | 502 | `0050002` |
+| unknown or foreign solution, unknown/wrong-job Pareto candidate, or missing order entity | **`404`** | `0040402` (`ResourceNotFoundException`, unified across `SolutionService`, `RouteCustomizationService`, and `ParetoService`) |
+| order or vehicle repeated, empty route, or plan order set differs from base (*v1 excludes adding/removing stops*) | `400` | `0040001` (`DataInvalidException`) |
+| base is not the latest revision | `409` | `0040901` with latest revision ID (`RevisionConflictException`) |
+| infeasible plan / hard violation / non-frontier candidate / different order set | `422` | `0042201` (`UnprocessablePlanException`) |
+| engine unavailable / timeout / rejected `X-Engine-Key` | `502` | `0050002` (`EngineUnavailableException`) |
 
 ---
 
@@ -115,5 +111,6 @@ never updated; the chain grows by inserts only (`state-solution-revision.puml`).
 `.../dto/request/{CustomizeRoutesRequest,RouteSequenceRequest}.java`,
 `.../dto/response/{SolutionDetailResponseDTO,RouteEvaluateResponseDTO,RouteViolationDTO,EvaluateTotalsDTO,RevisionDTO,ParetoFrontierDTO,ParetoCandidateDTO}.java`,
 `.../entity/{Solution}.java`, `.../entity/enums/{SolutionStatus,SolutionType,ParetoFrontierStatus}.java`,
+`.../exception/{GlobalExceptionHandler,ResourceNotFoundException,RevisionConflictException,UnprocessablePlanException}.java`,
 `GVRP_Entry_client_v2/src/app/features/main/orders/{route-view,timeline-view,pareto-view,expanded-view-dialog}/**`,
 `01-requirements/03-business-rules.md`.

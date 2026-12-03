@@ -1,118 +1,126 @@
 @startuml
-' ============================================================
-'  GVRP Engine API - component architecture (Component)
-' ============================================================
-skinparam componentStyle rectangle
-skinparam shadowing false
-skinparam defaultFontName "Segoe UI"
-skinparam ArrowColor #2C3E50
-skinparam component {
-  BorderColor #34495E
-  BackgroundColor #ECF0F1
-}
-skinparam package {
-  BorderColor #7F8C8D
-  BackgroundColor #FBFCFC
-}
+!pragma layout smetana
+!include ../../../_shared/puml-flow-theme.puml
+top to bottom direction
+skinparam nodesep 18
+skinparam ranksep 30
 
 title GVRP Engine API — component architecture (Green VRP, Spring Boot + jsprit + GraphHopper)
 
 actor "Entry API\n(caller)" as Entry
-cloud "OSM\nvietnam-251213.osm.pbf" as OSM
 
 package "GVRP_Engine_API (Spring Boot :8081)" {
 
-  package "Controller" {
-    [OptimizationController] as CTRL
-  }
-
-  package "Job (live state)" {
-    [JobRegistry] as JOBREG
-    note bottom of JOBREG
-      In-memory: iteration, bestCost,
-      cancel flag, phase, TTL eviction
-    end note
-  }
-
-  package "Service - core orchestration" {
-    [OptimizationService\n«@Async»] as OPT
-    [SolutionMetricsCalculator] as METRIC
-    [OptimizationResultExtractor] as EXTRACT
-    [GreenVRPCostCalculator] as GREEN
-    [ParetoWeightSampler] as PARETO
-  }
-
-  package "Clustering (cluster-first)" {
-    [KMeansClusterer] as KMEANS
-    [ClusterMergeService] as MERGE
-    [VehicleClusterAssigner] as VASSIGN
-  }
-
-  package "Distance Matrix" {
-    [DistanceMatrixService] as DMS
-    [MatrixMask] as MASK
-    [BlockDiagonalCostMatrix] as BLOCK
-    [DenseCostMatrix] as DENSE
-    [GraphHopperDistanceProvider] as GHPROV
-    [MatrixBasedTransportCosts] as TCOST
-  }
-
-  package "Solver (jsprit library)" {
-    [VehicleRoutingAlgorithm\n(Ruin & Recreate)] as JSPRIT
-    [Constraints:\nNoPrunedEdge / MaxDistance / ClusterRoute] as CONS
-  }
-
-  package "Outbox / Callback" {
-    [CallbackService] as CB
-    [ResultSpool\n(pending/sent/poison)] as SPOOL
-    [CallbackRetryScheduler\n«@Scheduled»] as RETRY
+  package "Security & Controller" {
+    component "ServiceKeyFilter\n(X-Engine-Key)" as SKF
+    component "OptimizationController" as CTRL
+    component "GlobalExceptionHandler\n(Unified errors[] envelope)" as GEH
   }
 
   package "Config" {
-    [WebConfig\n(RestTemplate, CORS)] as WEBCFG
-    [AppConstant] as CONST
+    component "EngineLimits\n(gvrp.limits.*)" as LIMITS
+    component "SecurityConfig /\nWebConfig" as WEBCFG
+  }
+
+  package "Job (live state)" {
+    component "JobRegistry\n(in-memory, 30m TTL)" as JOBREG
+  }
+
+  package "Service - orchestration & endpoints" {
+    component "OptimizationService\n<<@Async>>" as OPT
+    component "SolverDeadline\n(7200s cap)" as DEADLINE
+    component "RouteEvaluationService" as EVAL
+    component "LegsService\n(constructor DI)" as LEGS
+    component "SolutionMetricsCalculator" as METRIC
+    component "OptimizationResultExtractor" as EXTRACT
+    component "GreenVRPCostCalculator" as GREEN
+    component "ParetoWeightSampler" as PARETO
+  }
+
+  package "Clustering" {
+    component "KMeansClusterer" as KMEANS
+    component "ClusterMergeService" as MERGE
+    component "VehicleClusterAssigner" as VASSIGN
+  }
+
+  package "Solver (jsprit)" {
+    component "VehicleRoutingAlgorithm\n(Ruin & Recreate)" as JSPRIT
+    component "NoPrunedEdge /\nMaxDistance / ClusterRoute" as CONS
+  }
+
+  package "Distance Matrix" {
+    component "DistanceMatrixService" as DMS
+    component "MatrixMask" as MASK
+    component "BlockDiagonalCostMatrix" as BLOCK
+    component "DenseCostMatrix" as DENSE
+    component "GraphHopperDistanceProvider" as GHPROV
+    component "MatrixBasedTransportCosts" as TCOST
+  }
+
+  package "Outbox / Callback" {
+    component "CallbackService\n(X-API-Key)" as CB
+    component "ResultSpool\n(pending/sent/poison)" as SPOOL
+    component "CallbackRetryScheduler\n(120s sweep)" as RETRY
   }
 }
 
+cloud "OSM\nvietnam-251213.osm.pbf" as OSM
 database "Filesystem\n.data/results/*" as FS
 database "GraphHopper\n.cache/routing-graph" as GHCACHE
 
+' ---- Vertical stacking to avoid horizontal overflow ----
+Entry -[hidden]down-> SKF
+GEH -[hidden]down-> OPT
+LIMITS -[hidden]down-> DEADLINE
+WEBCFG -[hidden]down-> JOBREG
+PARETO -[hidden]down-> DMS
+JSPRIT -[hidden]down-> CB
+SPOOL -[hidden]down-> FS
+GHPROV -[hidden]down-> GHCACHE
+
 ' ---- Inbound ----
-Entry --> CTRL : POST /optimization\n(job_id, orders, vehicles, depots)
-CTRL --> OPT : optimizeAsync(request)
+Entry --> SKF : POST /optimization, /evaluate, /legs\nGET /progress, POST /cancel
+SKF --> CTRL : valid X-Engine-Key\n(401 0040102 otherwise)
+CTRL ..> LIMITS : enforce ceilings
+CTRL ..> GEH : unified errors[]
+CTRL --> OPT : optimizeAsync
+CTRL --> EVAL : evaluate
+CTRL --> LEGS : build legs
 CTRL --> JOBREG : progress / cancel
 CTRL ..> SPOOL : GET /result, POST /resend
 
 ' ---- Orchestration ----
-OPT --> JOBREG : register / snapshot / markTerminal
-OPT --> KMEANS : (when ≥ 1000 orders)
+OPT --> JOBREG : register / snapshot
+OPT --> DEADLINE : check cancel & cap
+OPT --> KMEANS : (>= 1000 orders)
 KMEANS --> MERGE
 MERGE --> VASSIGN
 VASSIGN --> MASK : clusterAssignment
 
-OPT --> DMS : createDistanceMatrix(coords, mask)
+OPT --> DMS : createDistanceMatrix
 DMS --> MASK : needed(i,j)?
-DMS --> BLOCK : sparse layout (with clusters)
-DMS --> DENSE : dense layout (Pareto/small)
+DMS --> BLOCK : sparse layout
+DMS --> DENSE : dense layout
 DMS --> GHPROV : fetch(i,j)
+LEGS --> GHPROV : RoutePathProvider
 GHPROV --> GHCACHE
 GHCACHE ..> OSM : imported once
 
-OPT --> GREEN : buildGreenVehicleType\n(weighted cost+CO2)
-OPT --> PARETO : (when Pareto is enabled)
-GREEN --> TCOST : cost matrix (physical only)
+OPT --> GREEN : weighted cost+CO2
+OPT --> PARETO : (if Pareto)
+GREEN --> TCOST : physical matrix
 OPT --> JSPRIT : searchSolutions()
-JSPRIT --> CONS : insertion constraint checks
-JSPRIT --> JOBREG : IterationListener → snapshot
+JSPRIT --> CONS : hard constraints
+JSPRIT --> JOBREG : snapshot (50 iters)
 
 ' ---- Results ----
-OPT --> METRIC : compute real metrics
-OPT --> EXTRACT : extract routes + unassigned
+OPT --> METRIC : metrics
+OPT --> EXTRACT : routes + unassigned
 OPT --> CB : sendCompletionCallback
-CB --> SPOOL : store() BEFORE sending
+CB --> SPOOL : store() BEFORE send
 SPOOL --> FS
-CB --> Entry : POST /solutions/callbacks/complete
+CB --> Entry : POST /callbacks/complete\n(X-API-Key)
 RETRY --> SPOOL : scan pending/
-RETRY --> CB : resend (exponential backoff)
+RETRY --> CB : retry (backoff)
 
 @enduml

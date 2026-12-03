@@ -1,5 +1,5 @@
 @startuml
-!theme plain
+!include ../../../_shared/puml-flow-theme.puml
 actor Planner
 participant "Compliance panel" as UI
 participant "LezComplianceController" as API
@@ -14,26 +14,30 @@ Planner -> UI: open the Route tab
 UI -> API: GET /api/v1/solutions/{id}/compliance
 API -> SVC: compliance(id, branchId)
 alt no branch context
-  SVC --> API: 403
+  SVC --> API: 403 (0040301)
 else foreign or unknown solution
-  SVC --> API: 404
+  SVC --> API: 404 (0040402 ResourceNotFoundException)
 else own solution
   SVC -> RCS: currentFor(solution)
   RCS -> RC: compile(branch, service date, vehicles, orders)
   RC -> DB: zones, rules, permits
-  SVC --> API: per route: stored status, or STALE when the\nstored hash differs from the current hash;\nzones; LEZ-caused unassigned orders
+  SVC --> API: per route: stored status, or STALE when\nstored hash != current hash; zones; LEZ unassigned
 end
 API --> UI: status chips, violations
 
 Planner -> UI: Recheck now
 UI -> API: POST /api/v1/solutions/{id}/compliance/recheck
 API -> SVC: recheck(id, branchId)
-SVC -> RCS: currentFor(solution)
-loop each route
-  SVC -> RCS: check(route, current)
-  SVC -> RCS: certify(route, violations, current)
-  RCS -> DB: UPDATE routes SET lez_status, lez_checked_at,\nlez_ruleset_hash, lez_violations
+alt foreign or unknown solution
+  SVC --> API: 404 (0040402 ResourceNotFoundException)
+else own solution
+  SVC -> RCS: currentFor(solution)
+  loop each route
+    SVC -> RCS: check(route, current)
+    SVC -> RCS: certify(route, violations, current)
+    RCS -> DB: UPDATE routes SET lez_status, lez_checked_at,\nlez_ruleset_hash, lez_violations
+  end
+  SVC --> API: fresh view (no route is STALE)
 end
-SVC --> API: fresh view (no route is STALE)
 API --> UI: refresh panel
 @enduml
