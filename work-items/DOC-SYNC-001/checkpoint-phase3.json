@@ -1,0 +1,30 @@
+{
+  "revision": 4,
+  "completed": [
+    "Updated GVRP_Document/04-test-design/01-test-strategy.md to HEAD (a4dbae0): replaced outdated no-E2E-scripts claim with tools/system-test/ harness, updated baseline expectations (PR #43-#51) & 136/136 automated links + 44/54 ST harness coverage, and documented canonical Verify... CSV convention",
+    "Updated GVRP_Document/04-test-design/02-system-test-plan.md to HEAD: unified Engine error envelope, ddl-auto=update, complete watchlist of all 10 open GitHub issues (#52..#61), resolved doc-drift rows, 25000 order ceiling, and --human deliverable command",
+    "Synced GVRP_Document/04-test-design/system-test-cases.csv (ST-E2E-003/005/007/012, ST-SEC-014, ST-RES-002/003/004/007/010/012, ST-LIM-002/004/006/007/008/010) against HEAD and tools/system-test/ (54/54 ST-* verified, 14 Normal / 40 Abnormal)",
+    "Rewrote all 164 TC-* titles in GVRP_Document/04-test-design/test-cases.csv to start with Verify ..., updated D03/D04/D06/D08 facts and defect references (#52/#56/#57), preserving all immutable columns across all 164 rows (70 Normal / 94 Abnormal)",
+    "Regenerated GVRP_Test_Cases_Human.xlsx (2 sheets: API Test 164 rows, System Test 54 rows) + exports/*.csv via --human (gitignored) and passed all gates: build_test_cases.py --validate-only, unittest (3/3), coverage-audit.mjs (48/48 UC, 136/136 TC links, 0 broken), doc-integrity-check.mjs --strict-themes (42/42), check-secrets.mjs"
+  ],
+  "remaining": [
+    "Phase 4: run full integrity gates, delegate independent gvrp-reviewer.md subagent audit, update Inspected revision in GVRP_Document/README.md, and transition DOC-SYNC-001 to await_user_test with handoff.md"
+  ],
+  "read_next": [
+    "GVRP_Document/README.md",
+    "docs/agent-roles/gvrp-reviewer.md",
+    "work-items/DOC-SYNC-001/drift-matrix.md"
+  ],
+  "blockers": [],
+  "decisions": [
+    "Postman assertions in tools/system-test/scripts/generate-postman-collection.mjs still target pre-PR #50/#51 Engine responses and remain outside DOC-SYNC-001 scope per User Decision #5"
+  ],
+  "processes": [],
+  "next_action": "Begin Phase 4: full integrity gates, independent gvrp-reviewer audit, README revision update, and handoff",
+  "evidence": [
+    "GVRP_Document/04-test-design/01-test-strategy.md",
+    "GVRP_Document/04-test-design/02-system-test-plan.md",
+    "GVRP_Document/04-test-design/system-test-cases.csv",
+    "GVRP_Document/04-test-design/test-cases.csv"
+  ]
+}
