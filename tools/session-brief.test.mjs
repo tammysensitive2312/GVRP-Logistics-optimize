@@ -82,3 +82,23 @@ test('the brief writes nothing', () => {
   buildBrief(root);
   assert.deepEqual(list(root), before);
 });
+
+test('buildBrief and renderMarkdown include QA queue and pending work-item contracts', () => {
+  const root = fixtureRepo();
+  fs.mkdirSync(path.join(root, 'work-items/WI-QA-1'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'work-items/WI-QA-1/work-item.json'), JSON.stringify({
+    id: 'WI-QA-1',
+    title: 'Pending route send QA',
+    qa_tier: 'targeted',
+    domains: ['D06'],
+    affected_paths: ['src/a.txt'],
+    implementation: { status: 'completed' },
+    qa: { status: 'pending' }
+  }));
+  const brief = buildBrief(root, Date.parse('2026-10-23T00:00:00.000Z'));
+  assert.equal(brief.qa.pendingQaItems.length, 1);
+  assert.equal(brief.qa.recommendation.mode, 'TARGETED');
+  const md = renderMarkdown(brief);
+  assert.match(md, /## QA status/);
+  assert.match(md, /WI-QA-1/);
+});

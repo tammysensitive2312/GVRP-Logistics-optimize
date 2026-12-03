@@ -1,0 +1,28 @@
+{
+  "run_id": "QA-2026-001",
+  "target_commit": "55c41b6660cfa68bbbc854a58c2242dd94195aee",
+  "findings": [
+    {
+      "id": "AUDIT-F-001",
+      "severity": "P1",
+      "category": "automation_gap",
+      "summary": "5 High-priority API_AUTO_TARGET system test cases have no automation reference in tools/system-test/.",
+      "affected_cases": ["ST-RES-001", "ST-RES-003", "ST-LIM-001", "ST-LIM-002", "ST-LIM-003"]
+    },
+    {
+      "id": "AUDIT-F-002",
+      "severity": "P2",
+      "category": "automation_gap",
+      "summary": "5 Medium-priority API_AUTO_TARGET system test cases have no automation reference in tools/system-test/ (ST-LIM-010 also tracks open GitHub Issue #57).",
+      "affected_cases": ["ST-E2E-004", "ST-RES-004", "ST-LIM-005", "ST-LIM-008", "ST-LIM-010"],
+      "related_issues": ["#57"]
+    },
+    {
+      "id": "AUDIT-F-003",
+      "severity": "P2",
+      "category": "execution_evidence_gap",
+      "summary": "Catalogue execution status is 0/164 TC and 0/54 ST (all NOT_RUN) against target_commit 55c41b6.",
+      "affected_cases": ["test-cases.csv", "system-test-cases.csv"]
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "id": "DISPATCH-CONCURRENCY-EXAMPLE-001",
+  "title": "Enforce single CURRENT route send per route under concurrent requests",
+  "type": "behavior_change",
+  "profile": "full",
+  "qa_tier": "targeted",
+  "domains": ["D06"],
+  "affected_paths": [
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/service/RouteSendService.java",
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/repository/RouteSendRepository.java"
+  ],
+  "doc_targets": [
+    "GVRP_Document/03-basic-design/D06-dispatch/README.md",
+    "GVRP_Document/04-test-design/system-test-cases.csv"
+  ],
+  "tenant_isolation": {
+    "applicable": true,
+    "notes": "Branch A planner attempting to send a route owned by Branch B must receive 404 0040402 without mutating Branch B route_sends."
+  },
+  "intended": {
+    "background": "Concurrent POST /api/v1/routes/{id}/send calls can leave two CURRENT route_sends rows.",
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "summary": "At most one CURRENT route_sends record exists per route after concurrent send attempts."
+      }
+    ],
+    "business_rules": [
+      {
+        "id": "BR-055",
+        "rule": "Sending a route supersedes the prior send; a concurrent losing send must return 409 Conflict."
+      }
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC-001",
+        "requirement_id": "REQ-001",
+        "given": "A route in Branch A whose solution passed LEZ compliance",
+        "when": "Two POST /api/v1/routes/{id}/send requests execute concurrently",
+        "then": "One returns 200/201 with exactly one CURRENT row in route_sends and the other fails cleanly with 409"
+      }
+    ],
+    "out_of_scope": ["Driver mobile push notifications"]
+  },
+  "spec_lock": {
+    "spec_sha256": null,
+    "locked_at_revision": null,
+    "change_approvals": []
+  },
+  "impact": {
+    "affected_apis": ["POST /api/v1/routes/{id}/send"],
+    "db_migration": "manual-sql-required",
+    "dependencies": ["DRIVER-DELIVERY-001", "SEC-TENANT-001"],
+    "integration_group": "dispatch-flow"
+  },
+  "implementation": {
+    "status": "completed",
+    "commit": "86b4ced",
+    "basic_test_evidence": ["GVRP_Entry_API: mvnw.cmd -B clean test"],
+    "linked_test_cases": ["TC-D06-006", "ST-E2E-002"]
+  },
+  "qa": {
+    "status": "pending",
+    "last_qa_run_id": null,
+    "last_qa_commit": null,
+    "verdict": null,
+    "open_defects": []
+  }
+}

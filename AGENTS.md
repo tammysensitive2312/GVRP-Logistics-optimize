@@ -11,7 +11,7 @@ This repository is both an engineering system for vehicle routing and a research
 
 ## 3. Repository Scope
 
-`GVRP_Entry_API` (API, persistence, dispatch, callbacks) · `GVRP_Engine_API` (GraphHopper/jsprit routing) · `GVRP_Entry_client` (legacy) · `GVRP_Entry_client_v2` (Angular) · `GVRP_Benchmark` · `GVRP_Document` · `docs/research` (durable research knowledge) · `docs/security` (security checklist & findings) · `docs/engineering` (engineering lessons) · `docs/agent-roles` (harness-agnostic specialist role specs) · `work-items` (business feature runs & evidence) · `tools` (workflow, session brief, shared MCP configs) · `.github` (CI/Dependabot) · `.agents/skills` (specialized skills). Verify exact implementation details and dependency versions from the repository.
+`GVRP_Entry_API` (API, persistence, dispatch, callbacks) · `GVRP_Engine_API` (GraphHopper/jsprit routing) · `GVRP_Entry_client` (legacy) · `GVRP_Entry_client_v2` (Angular) · `GVRP_Benchmark` · `GVRP_Document` · `docs/research` (durable research knowledge) · `docs/security` (security checklist & findings) · `docs/engineering` (engineering lessons) · `docs/contracts` (work-item contracts & schema) · `docs/agent-roles` (harness-agnostic specialist role specs) · `work-items` (business feature runs & evidence) · `qa-runs` (on-demand QA campaigns & verdicts) · `tools` (workflow, QA tools, session brief, shared MCP configs) · `.github` (CI/Dependabot) · `.agents/skills` (specialized skills). Verify exact implementation details and dependency versions from the repository.
 
 ## 4. Evidence Selection
 
@@ -43,6 +43,7 @@ Classify before acting:
 * **Fast task** (command/syntax question, simple inspection, file location, formatting): use the smallest sufficient workflow.
 * **Engineering task** (implementation, debugging, refactoring, DB, API, performance): read relevant source and `docs/engineering/`.
 * **Business feature implementation:** follow `docs/workflows/business-development/README.md` and `nodes.md`; initialize/resume runs via `tools/feature-workflow/workflow.mjs` and record every transition. Keep design, code, and verification linked. Wait for actual user acceptance of the handed-off version before performance optimization. Read-only explanations/reviews need no run. For bugs in an existing feature: treat a defect against the accepted specification as an engineering task; open or resume a business feature run only when the fix changes accepted business behavior or requirements.
+* **QA / Verification campaign:** follow `docs/workflows/quality-assurance/README.md`, `nodes.md`, and `docs/agent-roles/gvrp-qa-engineer.md`; run on-demand QA campaigns (`TARGETED`, `REGRESSION`, `FULL`, `AUDIT`) via `tools/qa-workflow/qa-workflow.mjs` bound to an explicit `target_commit`.
 * **Research task:** read `docs/research/METHODOLOGY.md` and `docs/research/PROJECT_STATE.md`, plus `docs/research/EXPERIMENT_PROTOCOL.md` when experiments are required.
 * **Review task:** independently inspect artifacts — never rely only on the implementer's summary. Check for contradictions, invalid assumptions, unfair baselines, unit errors, reproducibility gaps, unsupported conclusions, §14 (Test Integrity), §15 (Security), and `docs/research/KNOWN_ISSUES.md`.
 
@@ -85,6 +86,10 @@ Load skills under `.agents/skills/` on demand for task-specific methods; do not 
 | PowerPoint (`.pptx`) or Word (`.docx`) deliverables | `pptx`, `docx` |
 | Security or tenant-isolation review | `security-audit` |
 | Frontend UI/UX design or changes (`GVRP_Entry_client_v2`) | `gvrp-ui-ux` (with `a11y-debugging` for live checks) |
+| QA context, strategy, risk matrix, or test-case design | `qa-project-context`, `test-strategy`, `risk-based-testing`, `ai-test-generation` |
+| QA review, API/Playwright automation, flake diagnosis, or bug triage | `ai-qa-review`, `api-testing`, `playwright-automation`, `test-reliability`, `ai-bug-triage` |
+
+*(Note: Upstream QA skills in `.agents/skills/` carry mandatory GVRP Policy Overrides — §14 Test Integrity and §15 Security always override any upstream quarantine/`test.skip` or TLS-bypass guidance.)*
 
 ## 14. Test Integrity
 
@@ -122,6 +127,7 @@ Continuity comes only from repository files; each fact has one home:
 | Security state | `docs/security/SECURITY_CHECKLIST.md` | when finding opens/changes |
 | Engineering lessons | `docs/engineering/LESSONS.md` | when hitting a non-obvious trap |
 | Task state | `work-items/<ID>/run.json` | only `tools/feature-workflow/workflow.mjs` |
+| QA campaign state | `qa-runs/<ID>/run.json` | only `tools/qa-workflow/qa-workflow.mjs` |
 | Machine-specific facts | user-level agent file (e.g. `~/.claude/CLAUDE.md`, `~/.gemini/GEMINI.md`) | the user; never in repo |
 
 * **Session start:** (1) For engineering, business feature, or research tasks, run `node tools/session-brief.mjs` (read-only; fast read-only questions may skip). (2) Before continuing a work item, run `node tools/feature-workflow/workflow.mjs recover work-items/<ID>/run.json` and resolve reported issues first. (3) Treat the brief as an index, re-reading source files before relying on details. (4) Report `STALE` work items to the user; never resume, cancel, or close them autonomously.

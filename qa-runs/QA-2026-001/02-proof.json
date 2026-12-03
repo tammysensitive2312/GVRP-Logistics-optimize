@@ -1,0 +1,6 @@
+{
+  "revision": 1,
+  "artifacts": {
+    "system_snapshot": "qa-runs/QA-2026-001/02-system-snapshot.md"
+  }
+}

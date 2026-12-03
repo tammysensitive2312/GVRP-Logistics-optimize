@@ -1,0 +1,14 @@
+{
+  "run_id": "QA-2026-001",
+  "mode": "AUDIT",
+  "target_commit": "55c41b6660cfa68bbbc854a58c2242dd94195aee",
+  "scope": [
+    "GVRP_Document/01-requirements/02-use-case-catalogue.md",
+    "GVRP_Document/04-test-design/01-test-strategy.md",
+    "GVRP_Document/04-test-design/02-system-test-plan.md",
+    "GVRP_Document/04-test-design/test-cases.csv",
+    "GVRP_Document/04-test-design/system-test-cases.csv",
+    "tools/system-test"
+  ],
+  "dirty_tree_policy": "Only qa-runs/QA-2026-001 artifacts are untracked during this audit; no tracked product or test files are modified."
+}

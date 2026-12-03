@@ -1,0 +1,8 @@
+{
+  "revision": 3,
+  "artifacts": {
+    "qa_verdict": "qa-runs/QA-2026-001/04-qa-verdict.json",
+    "coverage_report": "qa-runs/QA-2026-001/04-coverage-report.json",
+    "defect_list": "qa-runs/QA-2026-001/04-defect-list.json"
+  }
+}

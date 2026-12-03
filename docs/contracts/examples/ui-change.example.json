@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "UI-DEPOT-EXAMPLE-001",
+  "title": "Clarify inline coordinate validation hint on Depot Setup form",
+  "type": "business_feature",
+  "profile": "standard",
+  "qa_tier": "lightweight",
+  "domains": ["D02"],
+  "affected_paths": [
+    "GVRP_Entry_client_v2/src/app/features/depot/depot-setup/depot-setup.component.ts",
+    "GVRP_Entry_client_v2/src/app/features/depot/depot-setup/depot-setup.component.spec.ts"
+  ],
+  "doc_targets": [
+    "GVRP_Document/03-basic-design/D02-master-data/README.md"
+  ],
+  "tenant_isolation": {
+    "applicable": false,
+    "notes": "Client-side validation hint only; server branch scoping unchanged."
+  },
+  "intended": {
+    "background": "Planners occasionally enter out-of-range latitudes before noticing form validation.",
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "summary": "Show an accessible coordinate range hint (-90..90, -180..180) and block submit on invalid coordinates."
+      }
+    ],
+    "business_rules": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC-001",
+        "requirement_id": "REQ-001",
+        "given": "A planner is on /setup/depot",
+        "when": "They enter latitude 95 and attempt to submit",
+        "then": "No HTTP POST /api/v1/depots is sent and the inline field error is shown"
+      }
+    ],
+    "out_of_scope": ["Geocoding lookup on blur"]
+  },
+  "spec_lock": {
+    "spec_sha256": null,
+    "locked_at_revision": null,
+    "change_approvals": []
+  },
+  "impact": {
+    "affected_apis": [],
+    "db_migration": "none",
+    "dependencies": ["CI-CLIENT-001"],
+    "integration_group": null
+  },
+  "implementation": {
+    "status": "not_started",
+    "commit": null,
+    "basic_test_evidence": [],
+    "linked_test_cases": ["TC-D02-003"]
+  },
+  "qa": {
+    "status": "not_required",
+    "last_qa_run_id": null,
+    "last_qa_commit": null,
+    "verdict": null,
+    "open_defects": []
+  }
+}

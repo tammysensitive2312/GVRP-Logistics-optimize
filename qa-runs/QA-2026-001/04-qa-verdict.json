@@ -1,0 +1,6 @@
+{
+  "run_id": "QA-2026-001",
+  "target_commit": "55c41b6660cfa68bbbc854a58c2242dd94195aee",
+  "verdict": "FAIL",
+  "summary": "Baseline AUDIT completed on 55c41b6. Spec linkage (48/48 UCs) and TC automated_by resolution (136/136) pass, but 10 API_AUTO_TARGET ST-* cases (including 5 H-priority cases) lack automation references in tools/system-test/ and 0/218 catalogue rows have recorded execution at this commit."
+}

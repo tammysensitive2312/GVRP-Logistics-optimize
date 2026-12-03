@@ -1,0 +1,19 @@
+{
+  "revision": 0,
+  "completed": [
+    "Initialized QA run and locked target_commit"
+  ],
+  "remaining": [
+    "Run discovery and coverage audit"
+  ],
+  "read_next": [
+    "GVRP_Document/04-test-design/01-test-strategy.md"
+  ],
+  "blockers": [],
+  "decisions": [],
+  "processes": [],
+  "next_action": "Execute discovery against target_commit and write system-snapshot.md",
+  "evidence": [
+    "qa-runs/QA-2026-001/01-qa-scope.json"
+  ]
+}

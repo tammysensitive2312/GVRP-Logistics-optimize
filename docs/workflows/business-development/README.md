@@ -157,12 +157,28 @@ diagrams from actual source (via the code index and file inspection) rather
 than inventing classes or flows; record what was verified against code and
 what remains an assumption.
 
-UI-facing verification uses the real browser. At the test step, load the
-`browser-skill` without waiting to be asked and exercise the UI on screen with
-the `bsk` CLI (observe before acting, stop the session afterwards, follow that
-skill's tab-borrowing and injection-caution rules). Record the session steps
-and observations as verification evidence; if `bsk` is unavailable, say so
-explicitly instead of claiming screen verification.
+UI-facing verification uses a real browser. At the `verify` step, exercise the UI
+on screen using the `browser` subagent (Chrome DevTools) or the Playwright E2E
+suite under `tools/system-test/playwright/` (observe console/network errors as well
+as visual state, and follow `AGENTS.md` §15 data-hygiene rules). Record the
+observed steps and outcomes as verification evidence; if live browser tooling is
+unavailable, state so explicitly instead of claiming screen verification.
+
+## Structured work-item contract (`work-item.json`)
+
+For each new business feature run, create `work-items/<ID>/work-item.json`
+following `docs/contracts/work-item.schema.json` and `docs/contracts/work-item-lifecycle.md`:
+
+```powershell
+node tools/qa-workflow/validate-work-item.mjs validate work-items/<ID>/work-item.json
+node tools/qa-workflow/validate-work-item.mjs lock-spec work-items/<ID>/work-item.json --revision 3
+```
+
+Lock `intended` after `design` so code cannot silently rewrite accepted requirements.
+When closing a run (`done`), merge the accepted specification into `GVRP_Document/` and
+archive the compact `work-item.json` to `GVRP_Document/_history/work-items/<ID>.json`
+so On-Demand QA (`docs/workflows/quality-assurance/`) preserves traceability and
+git-diff staleness detection without keeping intermediate proof clutter.
 
 ## Adoption
 
