@@ -1,0 +1,45 @@
+{
+  "id": "quality-assurance",
+  "version": 1,
+  "initial": "intake",
+  "nodes": {
+    "intake": {
+      "ready": { "to": "discover", "requires": ["qa_scope"] }
+    },
+    "discover": {
+      "ready": { "to": "strategy", "requires": ["system_snapshot"] }
+    },
+    "strategy": {
+      "ready": { "to": "design", "requires": ["test_strategy"] },
+      "audit_only": { "to": "assess", "requires": ["audit_report"] }
+    },
+    "design": {
+      "ready": { "to": "review_design", "requires": ["test_plan", "traceability"] }
+    },
+    "review_design": {
+      "approved_need_auto": { "to": "automate", "requires": ["design_review"] },
+      "approved_run_only": { "to": "execute", "requires": ["design_review"] },
+      "rework": { "to": "design", "requires": ["review_findings"] }
+    },
+    "automate": {
+      "ready": { "to": "execute", "requires": ["automation_changes"] }
+    },
+    "execute": {
+      "ready": { "to": "assess", "requires": ["execution_report"] }
+    },
+    "assess": {
+      "retest": { "to": "execute", "requires": ["retest_reason"] },
+      "pass": { "to": "closed", "requires": ["qa_verdict", "coverage_report"], "same_commit": true },
+      "conditional_pass": { "to": "closed", "requires": ["qa_verdict", "coverage_report", "accepted_risks"], "same_commit": true },
+      "fail": { "to": "closed", "requires": ["qa_verdict", "coverage_report", "defect_list"] }
+    },
+    "closed": {},
+    "await_decision": {},
+    "cancelled": {}
+  },
+  "controls": {
+    "ask": { "to": "await_decision", "requires": ["question"] },
+    "resume": { "requires": ["user_decision"] },
+    "cancel": { "to": "cancelled", "requires": ["cancellation"] }
+  }
+}

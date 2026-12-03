@@ -100,3 +100,7 @@ tools/system-test/playwright/node_modules/
 tools/system-test/playwright/test-results/
 tools/system-test/playwright/playwright-report/
 tools/system-test/playwright/.auth/
+
+# qa-runs/ is tracked (compact JSON/MD evidence only); ignore large raw logs and local env secrets
+qa-runs/**/raw-logs/
+qa-runs/**/*.local.json

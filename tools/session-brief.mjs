@@ -16,6 +16,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { recover, graphPath } from './feature-workflow/workflow.mjs';
+import { buildQaSummary, renderQaSummaryMarkdown } from './qa-workflow/qa-queue.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const STALE_RUN_DAYS = 7;
@@ -166,6 +167,7 @@ export function buildBrief(root, now = Date.now()) {
       changedFiles: (git(root, ['status', '--porcelain']) ?? '').split('\n').filter(Boolean).length
     },
     openWorkItems: openWorkItems(root, now),
+    qa: buildQaSummary(root, now),
     openFindings: fs.existsSync(checklist) ? openFindings(readText(checklist)) : null,
     lessons: fs.existsSync(lessonsFile) ? lessons(readText(lessonsFile)) : null,
     knowledge: freshness
@@ -188,6 +190,8 @@ export function renderMarkdown(brief) {
     for (const issue of item.issues ?? []) out.push(`  - issue: ${issue}`);
   }
   out.push('', `Resume one with: \`node tools/feature-workflow/workflow.mjs recover work-items/<ID>/run.json\``, '');
+
+  if (brief.qa) out.push(renderQaSummaryMarkdown(brief.qa));
 
   out.push('## Security findings not FIXED', '');
   if (brief.openFindings === null) out.push('Checklist not found.');
