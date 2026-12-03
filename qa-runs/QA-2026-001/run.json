@@ -1,0 +1,78 @@
+{
+  "id": "QA-2026-001",
+  "root": "E:\\OR-tools java example\\GVRP-Logistics_Optimize",
+  "mode": "AUDIT",
+  "target_commit": "55c41b6660cfa68bbbc854a58c2242dd94195aee",
+  "graphHash": "aa7daa8c059b03557d79b0724e8de5f03d9859a888d374e5646306f8cae1e78f",
+  "state": "closed",
+  "revision": 4,
+  "verdict": "FAIL",
+  "history": [
+    {
+      "revision": 1,
+      "from": "intake",
+      "event": "ready",
+      "to": "discover",
+      "head_commit": "55c41b6660cfa68bbbc854a58c2242dd94195aee",
+      "evidence": {
+        "qa_scope": {
+          "path": "qa-runs/QA-2026-001/01-qa-scope.json",
+          "sha256": "1def0e6fc3fc68719571132ef866b76df5d454e44d0798610484f5e7941ff5b8"
+        }
+      },
+      "time": "2026-12-03T02:37:50.203Z"
+    },
+    {
+      "revision": 2,
+      "from": "discover",
+      "event": "ready",
+      "to": "strategy",
+      "head_commit": "55c41b6660cfa68bbbc854a58c2242dd94195aee",
+      "evidence": {
+        "system_snapshot": {
+          "path": "qa-runs/QA-2026-001/02-system-snapshot.md",
+          "sha256": "3a15ef7f02cc35028757a763303035fca385072f3e72f7b394a4529b8af0c63b"
+        }
+      },
+      "time": "2026-12-03T02:37:50.329Z"
+    },
+    {
+      "revision": 3,
+      "from": "strategy",
+      "event": "audit_only",
+      "to": "assess",
+      "head_commit": "55c41b6660cfa68bbbc854a58c2242dd94195aee",
+      "evidence": {
+        "audit_report": {
+          "path": "qa-runs/QA-2026-001/03-audit-report.md",
+          "sha256": "dd61f9e4920ad2285e4762ed9692b753487d4fb9c2a0ddc8fbcedecc512fa679"
+        }
+      },
+      "time": "2026-12-03T02:37:50.453Z"
+    },
+    {
+      "revision": 4,
+      "from": "assess",
+      "event": "fail",
+      "to": "closed",
+      "head_commit": "55c41b6660cfa68bbbc854a58c2242dd94195aee",
+      "evidence": {
+        "qa_verdict": {
+          "path": "qa-runs/QA-2026-001/04-qa-verdict.json",
+          "sha256": "bb232489fba50a4c1055c1677bc53244b26d1d2b20b5467489066bbfb71659d7"
+        },
+        "coverage_report": {
+          "path": "qa-runs/QA-2026-001/04-coverage-report.json",
+          "sha256": "7170b865a0fc2b9b2736d85be42a6c553fabe881974ddcb9bbc456cf19ce77bf"
+        },
+        "defect_list": {
+          "path": "qa-runs/QA-2026-001/04-defect-list.json",
+          "sha256": "40ae33c7633638209a19bb30ab501ede5b1dd1db83d6439ab901b85cca619305"
+        }
+      },
+      "time": "2026-12-03T02:37:50.577Z"
+    }
+  ],
+  "returnTo": null,
+  "checkpoint": null
+}

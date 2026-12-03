@@ -1,0 +1,62 @@
+{
+  "root": "E:\\OR-tools java example\\GVRP-Logistics_Optimize",
+  "tier1_spec_linked": {
+    "total_use_cases": 48,
+    "linked_in_tc": 48,
+    "linked_in_st": 48,
+    "linked_total": 48,
+    "unlinked_use_cases": []
+  },
+  "tier2_condition_covered": {
+    "tc_total": 164,
+    "st_total": 54,
+    "by_domain": {
+      "D01": 12,
+      "D02": 23,
+      "D03": 24,
+      "D04": 21,
+      "D05": 16,
+      "D06": 19,
+      "D07": 33,
+      "D08": 13,
+      "D09": 3
+    },
+    "by_level": {
+      "MANUAL": 28,
+      "WEB": 30,
+      "CLIENT": 22,
+      "UNIT": 84
+    },
+    "by_priority": {
+      "H": 74,
+      "M": 68,
+      "L": 22
+    },
+    "st_by_pillar": {
+      "E2E": 16,
+      "SEC": 14,
+      "RES": 14,
+      "LIM": 10
+    },
+    "st_by_execution_mode": {
+      "BROWSER_E2E": 17,
+      "API_AUTO_TARGET": 37
+    }
+  },
+  "tier3_automated": {
+    "tc_declared": 136,
+    "tc_resolved": 136,
+    "tc_manual": 28,
+    "st_referenced_in_system_test": 44,
+    "broken_automated_links": []
+  },
+  "tier4_executed": {
+    "tc_executed": 0,
+    "st_executed": 0,
+    "external_reports": {}
+  },
+  "tier5_passed": {
+    "tc_passed": 0,
+    "st_passed": 0
+  }
+}

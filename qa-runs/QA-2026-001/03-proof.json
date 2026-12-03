@@ -1,0 +1,6 @@
+{
+  "revision": 2,
+  "artifacts": {
+    "audit_report": "qa-runs/QA-2026-001/03-audit-report.md"
+  }
+}
