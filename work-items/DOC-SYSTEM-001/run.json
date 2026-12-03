@@ -5,8 +5,8 @@
     "GVRP_Document"
   ],
   "graphHash": "dd102f16a0bb44c675032aab0813a841f1b446ea1fa8d99958fa094d0e8de614",
-  "state": "verify",
-  "revision": 10,
+  "state": "cancelled",
+  "revision": 11,
   "history": [
     {
       "revision": 1,
@@ -1020,6 +1020,20 @@
       },
       "snapshot": "4cd328fd4df53f76177eb709b35a79d947e5f13ac92b7aef0d13ff110c9972ed",
       "time": "2026-10-30T01:11:08.637Z"
+    },
+    {
+      "revision": 11,
+      "from": "verify",
+      "event": "cancel",
+      "to": "cancelled",
+      "evidence": {
+        "cancellation": {
+          "path": "work-items/DOC-SYSTEM-001/cancellation.md",
+          "sha256": "1ab3ffdc0936befa31b251411a64830061e6a5b64401ba3c13001ea6c92b8ca0"
+        }
+      },
+      "snapshot": "95dea395ac91bc8be6f784211221ef71d90e6ed119c701c6eb7e4e00d2786b09",
+      "time": "2026-12-03T03:19:24.411Z"
     }
   ],
   "handoff": null,
