@@ -1,10 +1,9 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../_shared/puml-styling.puml
 title ER model — 19 mapped tables of gvrp_db
 
 hide circle
-skinparam linetype ortho
-skinparam classAttributeIconSize 0
 
 package "Tenancy and identity" {
   entity "branches" as BR {
@@ -225,4 +224,11 @@ note bottom of SOL
   solution per job, enforced by the schema
   (matches BR-066).
 end note
+
+legend right
+  **Entity Notation:**
+  ||--o{  one-to-many
+  ||--o|  one-to-zero-or-one
+  <<PK>> primary key · <<FK>> foreign key · <<UQ>> unique
+endlegend
 @enduml

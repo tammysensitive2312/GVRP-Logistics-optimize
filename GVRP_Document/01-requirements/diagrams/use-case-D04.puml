@@ -1,5 +1,6 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../_shared/puml-flow-theme.puml
 left to right direction
 skinparam packageStyle rectangle
 
@@ -16,7 +17,7 @@ rectangle "GVRP Entry API" {
   usecase "UC-D04-04\nReceive an engine\ncallback" as U4
   usecase "UC-D04-05\nBrowse job history" as U5
   usecase "Snapshot LEZ rules\nand skills (BR-082)" as SNAP
-  usecase "Enforce 3-job limit\n(BR-060)" as LIM
+  usecase "Enforce 3-job limit\n(PENDING+PROCESSING, BR-060)" as LIM
 }
 
 PL --> U1
@@ -33,10 +34,10 @@ ENG --> U4
 U4 ..> SNAP : <<include>>
 U4 --> SMTP : success / failure e-mail\n(not on cancellation)
 
-note bottom of U4
-  Four callbacks: complete,
-  failure, cancel, progress.
-  Completion is idempotent
-  per job (BR-066..BR-069).
+note right of ENG
+  Four callbacks authenticated via
+  X-API-Key (ROLE_ENGINE_SERVICE).
+  Foreign order/vehicle ids -> 422
+  (SEC-013); idempotent per job.
 end note
 @enduml

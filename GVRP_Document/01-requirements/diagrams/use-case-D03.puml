@@ -1,5 +1,6 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../_shared/puml-flow-theme.puml
 left to right direction
 skinparam packageStyle rectangle
 
@@ -10,7 +11,7 @@ actor "Geocoding provider" as GEO
 
 rectangle "GVRP Entry API" {
   usecase "UC-D03-01\nCreate an order" as U1
-  usecase "UC-D03-02\nImport orders\nfrom a file" as U2
+  usecase "UC-D03-02\nImport orders\n(CSV/JSON/text)" as U2
   usecase "UC-D03-03\nList and filter\norders" as U3
   usecase "UC-D03-04\nView an order" as U4
   usecase "UC-D03-05\nUpdate an order" as U5
@@ -30,9 +31,15 @@ U2 ..> RC : <<include>>
 U5 ..> RC : <<include>>
 RC --> GEO : address -> lat/long
 
+note top of RC
+  Import caps (BR-025):
+  10 MB file, 25 000 rows,
+  5 000 geocoded rows.
+end note
+
 note right of U6
   Lenient: every id ends in
-  updated[] or failed[],
-  always HTTP 200 (BR-031..034).
+  updated[] or failed[] (orderCode: null
+  for foreign/missing), HTTP 200.
 end note
 @enduml

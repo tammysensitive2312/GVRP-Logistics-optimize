@@ -1,5 +1,5 @@
 @startuml
-!theme plain
+!include ../../_shared/puml-flow-theme.puml
 title Authentication and authorisation of one request
 
 actor Caller
@@ -11,42 +11,44 @@ database "MySQL" as DB
 participant Controller
 
 Caller -> SC: request
-SC -> AK: filter chain
-alt path starts with /api/v1/solutions/callbacks/
-  AK -> AK: compare X-API-Key with engine.api.key
-  alt key missing or wrong
+SC -> AK: filter chain (decoded path enforced later)
+alt X-API-Key header present
+  AK -> AK: constant-time compare\nX-API-Key with engine.api.key
+  alt key empty or mismatch
     AK --> Caller: 401 {"error","message"}
   else key valid
-    AK -> SC: authenticate as ENGINE_SERVICE
+    AK -> SC: authenticate as ENGINE_SERVICE\n(ROLE_ENGINE_SERVICE)
   end
-else other path
+else no X-API-Key header
   AK -> SC: pass through
 end
 
 SC -> JWT: filter chain
 alt Authorization: Bearer <token> present
-  JWT -> JWT: parse + verify signature with\nspring.gvrp.jwt.secret-key
-  JWT -> UDS: load user by token user id
+  JWT -> JWT: parseValidClaims()\n(single parse: userId, branchId, role)
+  JWT -> UDS: loadUserByUsername(username)
   UDS -> DB: users row
-  alt user missing, disabled, locked or id mismatch
+  alt user missing, disabled, locked\nor userId/branchId/role mismatch (SEC-016)
     JWT -> SC: leave context anonymous
   else valid
-    JWT -> SC: authenticate (userId, branchId, role)
+    JWT -> SC: authenticate; set userId,\nbranchId (from user row), role
   end
 end
 
-SC -> SC: match path rule
-alt public path (auth, swagger, health, callbacks)
-  SC -> Controller: invoke
+SC -> SC: match path rules on decoded path
+alt public path (/auth/**, swagger, health)
+  SC -> Controller: invoke (/auth/register -> 403)
+else /api/v1/solutions/callbacks/** without ROLE_ENGINE_SERVICE
+  SC --> Caller: 401/403 unified errors[] envelope
 else /api/v1/driver/** without ROLE_DRIVER
-  SC --> Caller: 403 common envelope
+  SC --> Caller: 403 unified errors[] envelope
 else /api/v1/** without ROLE_PLANNER
-  SC --> Caller: 403 common envelope
-else anonymous on a protected path
-  SC --> Caller: 401
-else role matches
+  SC --> Caller: 403 unified errors[] envelope
+else anonymous on protected path
+  SC --> Caller: 401 unified errors[] (0040102)
+else authorised
   SC -> Controller: invoke
-  Controller -> Controller: branch from the token,\nnever from the request
+  Controller -> Controller: branch from CurrentUserUtil\n(reloaded user row)
 end
 
 @enduml

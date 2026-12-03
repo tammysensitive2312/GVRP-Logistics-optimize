@@ -1,9 +1,9 @@
 # 05 — Data architecture
 
 The schema as it exists in MySQL, not as an entity diagram would like it to be. Nineteen tables are
-mapped by JPA; three more hold only a sequence counter. The schema is owned by SQL files
-in the repository and enforced at startup by `ddl-auto=validate`, so this document and those files
-must agree — if they diverge, the application refuses to start, which is the intended coupling.
+mapped by JPA; three more hold only a sequence counter. SQL schema files live in the repository while
+tracked `application.properties` currently sets `spring.jpa.hibernate.ddl-auto=update` (Gate B in
+`SECURITY_CHECKLIST.md` targets replacing `update` with `validate` + managed migrations).
 
 Diagram: [er-model.svg](diagrams/er-model.svg) ([source](diagrams/er-model.puml)).
 
@@ -40,7 +40,7 @@ Diagram: [er-model.svg](diagrams/er-model.svg) ([source](diagrams/er-model.puml)
 | `depots` | Start/end points for vehicles | `location point`; no unique name per branch |
 | `fleets` | Grouping of vehicles | UNIQUE `(branch_id, fleet_name)` |
 | `vehicle_types` | Cost, capacity and emission profile | `vehicle_features` JSON carries `emissionFactor`; `legal_class`, `energy_type`, `emission_standard`, `gross_weight_kg` feed LEZ rules; UNIQUE `(branch_id, type_name)` |
-| `vehicles` | A physical vehicle | `fleet_id`, `vehicle_type_id`, `start_depot_id`, `end_depot_id`; `vehicle_license_plate` UNIQUE (two identical unique indexes exist, a migration artefact) |
+| `vehicles` | A physical vehicle | `fleet_id`, `vehicle_type_id`, `start_depot_id`, `end_depot_id`; `vehicle_license_plate` UNIQUE (two identical unique indexes exist, a migration artefact; `SEC-007`: branch references are checked first, duplicate plate returns `409`) |
 | `vehicle_permits` | LEZ permission of a vehicle for a zone | `branch_zone_id`, `valid_from`/`valid_to`, `schedule` JSON |
 
 ### Orders
@@ -105,8 +105,8 @@ Consequences worth knowing:
    half of the callback idempotency rule (BR-066). Manual edits create a new solution row with
    `job_id NULL` and `parent_solution_id` set, so the chain, not the job, is the lineage.
 2. **A solution belongs to a branch directly** (`solutions.branch_id`), and its routes inherit the
-   branch through the solution. Routes, stops, sends and unassigned orders therefore have no branch
-   column of their own except `route_sends` (which has none) — tenancy is resolved through the parent.
+   branch through the solution. Routes, stops, `route_sends` and unassigned orders have no `branch_id`
+   column of their own — tenancy is resolved through their parent solution.
 3. **LEZ verdicts are cached on the route** as `lez_status` + `lez_ruleset_hash` + `lez_violations`.
    `STALE` is computed by comparing the stored hash with the current rules, never stored. This is why
    changing a zone does not require touching existing routes.
@@ -123,9 +123,11 @@ Consequences worth knowing:
    | `orders` → `route_stops.order_id` | SET NULL | deleting an order silently turns its stop into a stop with no order, leaving the sequence and load figures intact |
    | `pareto_candidates` → `solutions.pareto_candidate_id` | SET NULL | applying a candidate then deleting it detaches the applied revision from its origin |
 
-   So the sweep's explicit delete order is not required by the schema — the schema would do it — but it
-   is what makes the deletion auditable. And the javadoc's claim that a trigger protects a job with a
-   solution is wrong twice over: no trigger exists, and the foreign key cascades rather than blocking.
+   Since `SEC-LOW-001` (`e6edc43`), `JobCleanupService` walks the entire revision tree
+   (`revisionTree`) and deletes `route_sends` → revisions deepest-first → root solution → job in one
+   `REQUIRES_NEW` transaction per job. The javadoc's claim that a trigger protects a job with a
+   solution is still wrong twice over: no trigger exists in `gvrp_db`, and the foreign key cascades
+   rather than blocking.
 
 ## 4. Migrations
 
@@ -145,10 +147,9 @@ Location: `GVRP_Entry_API/src/main/resources/database/`.
 | `migrations/2026-10-28-lez-compliance.sql` | `routes.lez_*` columns and indexes |
 
 There is no migration runner (no Flyway, no Liquibase). The files are applied by hand, in filename
-order, and `ddl-auto=validate` is the only check that the result matches the entities. A fresh
-environment is therefore a manual procedure that no document or script performs, and a schema built by
-applying the files out of order fails at startup with a column mismatch rather than at the point of
-the mistake.
+order, while `application.properties` uses `spring.jpa.hibernate.ddl-auto=update`. A fresh
+environment is therefore a manual procedure that no document or script performs (switching back to
+`ddl-auto=validate` is tracked under Gate B).
 
 ## 5. Data observations from the local development database
 
@@ -162,7 +163,7 @@ selected, only counts.
 | `vehicles` | 100 192 | |
 | `routes` | 38 026 | |
 | `optimization_jobs` | 91 | |
-| `solutions` | 65 | more than the 91 jobs because manual/Pareto revisions have `job_id NULL` |
+| `solutions` | 65 | fewer than the 91 jobs (some jobs failed/cancelled without solutions), while manual/Pareto revisions carry `job_id NULL` |
 | `branches` | 13 | |
 | `users` | 8 | |
 | `depots` | 25 | |
@@ -210,8 +211,7 @@ timing on a fresh one.
    `GVRP_master_initial.sql` (a second full `CREATE TABLE` set for eleven of the same tables) overlap.
    The live database is the result of applying some sequence of these plus the seven dated migrations;
    nothing in the repository records which files were applied, in what order, or which one wins on a
-   fresh install. `ddl-auto=validate` catches a mismatch at startup, which keeps the system honest but
-   does not tell anyone how to rebuild the schema correctly.
+   fresh install, and `ddl-auto=update` masks drift rather than failing fast on it.
 8. **`branches` is a deletion root.** Because of the cascades in §3.5, a single `DELETE` of a branch row
    removes its orders, users, depots, fleets, vehicles, vehicle types, jobs, solutions and routes. No
    endpoint performs it and no foreign key stops it; direct SQL, a restore script or a test helper that
@@ -221,7 +221,8 @@ timing on a fresh one.
 
 `GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/entity/**`,
 `GVRP_Entry_API/src/main/resources/database/**` (10 SQL files),
-`GVRP_Entry_API/src/main/resources/application.properties` (`ddl-auto=validate`, batching),
+`GVRP_Entry_API/src/main/resources/application.properties` (`ddl-auto=update`, batching),
+`GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/service/JobCleanupService.java`,
 `information_schema.tables`, `information_schema.columns`, `information_schema.statistics`,
 `information_schema.key_column_usage`, `information_schema.triggers` for `gvrp_db` (read-only
 `agent_reader` session, no business rows selected).

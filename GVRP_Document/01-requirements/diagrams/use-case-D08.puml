@@ -1,5 +1,6 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../_shared/puml-flow-theme.puml
 left to right direction
 skinparam packageStyle rectangle
 
@@ -19,10 +20,10 @@ rectangle "GVRP Engine API" {
   usecase "Spool result and\npost callback" as SPOOL
 }
 
-ENTRY --> U1
-ENTRY --> U2
-ENTRY --> U3
-OPS --> U4
+ENTRY --> U1 : X-Engine-Key
+ENTRY --> U2 : X-Engine-Key
+ENTRY --> U3 : X-Engine-Key
+OPS --> U4 : public GET /health
 
 U1 ..> MAT : <<include>>
 U1 ..> SOLVE : <<include>>
@@ -33,7 +34,8 @@ SOLVE --> GH : costs
 
 note bottom of SPOOL
   pending/ -> sent/ or poison/.
-  Retry on failure; the payload
-  survives an engine restart.
+  Retries on 5xx/timeout; unified
+  errors[] envelope (PR #50).
+  Limits: gvrp.limits.* (25k orders, 7200s).
 end note
 @enduml

@@ -1,0 +1,33 @@
+{
+  "revision": 2,
+  "completed": [
+    "Updated all 5 markdown specs in GVRP_Document/01-requirements/ (00..04) to HEAD (a4dbae0): EngineLimits (25k orders, 7200s), X-Engine-Key & X-API-Key (ROLE_ENGINE_SERVICE), unified error envelope, SEC-007/SEC-011..019, import/pagination ceilings, CSV/JSON/text import, ddl-auto=update, open GitHub issues #52/#56/#57/#59",
+    "Updated all 5 markdown specs in GVRP_Document/02-system-design/ (01..05) to HEAD: bidirectional service keys, SEC-001 externalized secrets & .example templates, afterCommit dispatch/cancel, SEC-013 callback rejection (422), EmailService template path defect distinction, client isolation/XSS hardening",
+    "Standardized 13 non-C4 diagrams (use-case-D01..D09, deployment, er-model, sequence-auth, sequence-dispatch-callback) + updated c4-container.puml, re-rendered all 14 SVGs, and visually verified scratch PNGs",
+    "Verified doc-integrity-check.mjs (PASS, 42/42 SVGs valid, 20/42 theme compliant with remaining 22 strictly under 03-basic-design/, 0 broken links, 0 unknown UCs), check-secrets.mjs (OK), and build_test_cases.py --validate-only (OK)"
+  ],
+  "remaining": [
+    "Phase 2: standardize 03-basic-design/D01..D09 + common/ + re-render 22 Level 3 PUML/SVGs",
+    "Phase 3: standardize 04-test-design/ + rewrite 164 TC titles to Verify... + export --human XLSX",
+    "Phase 4: full integrity gates, gvrp-reviewer audit, README revision update, handoff"
+  ],
+  "read_next": [
+    "work-items/DOC-SYNC-001/drift-matrix.md",
+    "GVRP_Document/03-basic-design/common/README.md",
+    "GVRP_Document/03-basic-design/D01-auth/README.md",
+    "GVRP_Document/03-basic-design/D02-master-data/README.md",
+    "GVRP_Document/03-basic-design/D03-orders/README.md"
+  ],
+  "blockers": [],
+  "decisions": [
+    "er-model.puml includes _shared/puml-styling.puml plus an ER notation legend right block and !pragma layout smetana"
+  ],
+  "processes": [],
+  "next_action": "Begin Phase 2: standardize 03-basic-design/D01..D09 + common/ and 22 Level 3 diagrams",
+  "evidence": [
+    "GVRP_Document/01-requirements/04-non-functional.md",
+    "GVRP_Document/02-system-design/03-integration.md",
+    "GVRP_Document/02-system-design/04-security-and-tenancy.md",
+    "GVRP_Document/02-system-design/diagrams/er-model.puml"
+  ]
+}

@@ -1,5 +1,6 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../_shared/puml-flow-theme.puml
 left to right direction
 skinparam packageStyle rectangle
 
@@ -32,10 +33,5 @@ U5 ..> U1 : <<include>>
 U3 --> ENG : totals + violations\n(preview only)
 U4 --> ENG : re-evaluate base plan
 
-note right of U5
-  Apply creates a PARETO_ALTERNATIVE
-  revision: FRONTIER candidate,
-  latest base, same order set
-  (BR-044).
-end note
+note "Apply (UC-D05-05) creates a PARETO_ALTERNATIVE revision:\nFRONTIER candidate, latest base, same order set (BR-044)." as N_PARETO
 @enduml

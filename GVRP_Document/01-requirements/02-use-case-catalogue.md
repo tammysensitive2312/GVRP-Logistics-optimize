@@ -28,32 +28,34 @@ Diagram: [use-case-D01.svg](diagrams/use-case-D01.svg) — source [use-case-D01.
 - **Actor:** Anonymous.
 - **Goal:** create an account.
 - **Main flow (intended):** submit username, password, e-mail, full name → user created in a branch.
-- **Alternatives:** username taken → `400 "Username is already taken"`; e-mail in use →
-  `400 "Email is already in use"`.
-- **Actual behaviour (since 2026-11-10, SEC-AUTH-002):** every call is refused with the same `403`
-  "Self-registration is disabled"; no existence check is made. Superseded: until 2026-11-10 the
-  endpoint returned `200 "User registered successfully"` **without writing a
-  user row** (method body is a comment). See `01-actors-and-roles.md`.
+- **Alternatives (historical, superseded):** username taken → `400`; e-mail in use → `400`.
+- **Actual behaviour (since 2026-11-10, `SEC-AUTH-002`):** every call is refused with the same `403`
+  (`0040301`, "Self-registration is disabled. Accounts are provisioned by an administrator.") without
+  reading the body or querying users. Superseded: until 2026-11-10 the endpoint returned `200`
+  without writing a user row. See `01-actors-and-roles.md`.
 - **Rules:** —
 - **API:** `POST /api/v1/auth/register`.
-- **Status:** implemented as a stub; documented as a gap, not as working behaviour.
+- **Status:** disabled (`403 0040301` since `SEC-AUTH-002`; accounts are provisioned out of band).
 
 ### UC-D01-03 Enforce role-based access
 - **Actor:** System (on behalf of every caller).
 - **Goal:** a driver cannot reach planner functions and vice versa.
 - **Main flow:** request passes the JWT filter → path rule matches → role required → controller runs.
-- **Alternatives:** anonymous → `401`; wrong role → `403` with the common error envelope; the denied
-  handler answers before the controller is invoked (tests assert the service is not called).
+- **Alternatives:** anonymous → `401` (`JwtAuthenticationEntryPoint`, `0040102`); wrong role → `403`
+  (`RoleAccessDeniedHandler`, `0040301`), both in the unified `{"errors":[...]}` envelope (`PR #50`,
+  `E-1`); the denied handler answers before the controller is invoked (tests assert the service is
+  not called).
 - **Rules:** BR-006, BR-007.
 - **API:** all endpoints (cross-cutting).
 
 ### UC-D01-04 Revoke access of a disabled user
 - **Actor:** Branch administrator (out of band), system.
-- **Goal:** a disabled user's existing token stops working immediately.
-- **Main flow:** set `users.enabled = false` → the next request re-loads the user → the filter rejects
-  the token → the request continues unauthenticated → `401`.
-- **Alternatives:** deleted user → same result; token for a different user id → rejected; invalid
-  signature → rejected.
+- **Goal:** a disabled or reassigned user's existing token stops working immediately.
+- **Main flow:** set `users.enabled = false` (or move `branch_id` / change `role` in DB) → the next
+  request re-loads the user → the filter rejects the token on `enabled`/`locked`/`userId`/`branchId`/`role`
+  mismatch (`SEC-016`) → the request continues unauthenticated → `401`.
+- **Alternatives:** deleted user → same result; token for a different user id, branch or role →
+  rejected; invalid signature → rejected.
 - **Rules:** BR-008.
 - **API:** all authenticated endpoints.
 
@@ -100,8 +102,11 @@ Diagram: [use-case-D02.svg](diagrams/use-case-D02.svg) — source [use-case-D02.
 ### UC-D02-06 Create or update a vehicle
 - **Actor:** Planner.
 - **Main flow:** plate, type, start/end depot → `POST /api/v1/vehicles?fleetId=` → `201`;
+  `GET /api/v1/vehicles?page=&size=` returns paginated branch vehicles (`1 <= size <= 1000`);
   `PUT /api/v1/vehicles/{id}` updates plate, type and depots.
-- **Alternatives:** missing/foreign fleet, type or depot → `404`; unknown vehicle → `404`.
+- **Alternatives:** missing/foreign fleet, type or depot → `404`; unknown/foreign vehicle → `404`;
+  duplicate license plate on create or update → `409` (`0040901`, `"License plate is not available."`,
+  checked after branch ownership, `SEC-007`); out-of-range `page`/`size` → `400` (`0040002`).
 - **Rules:** BR-012. **API:** `GET /api/v1/vehicles`, `POST /api/v1/vehicles`,
   `PUT /api/v1/vehicles/{id}`.
 
@@ -124,25 +129,33 @@ Diagram: [use-case-D03.svg](diagrams/use-case-D03.svg) — source [use-case-D03.
 - **Actor:** Planner.
 - **Main flow:** fill code, customer, address or coordinates, demand, time window, service time,
   priority, skills, delivery date → `POST /api/v1/orders` → coordinates resolved (BR-022) → per-branch
-  branch → `201` with the created order.
+  save → `200` (`ResponseEntity.ok`) with the created order.
 - **Alternatives:** invalid field → `400` with one error per field; a `status` in the body → `400`
-  (BR-023); geocoding miss → `400` on `address`.
+  (BR-023); geocoding miss → `400` on `address`. *Known defect (`#57`):* duplicate
+  `(branch_id, order_code)` currently surfaces as `500` instead of `409`.
 - **Rules:** BR-020, BR-022, BR-023. **API:** `POST /api/v1/orders`.
 
 ### UC-D03-02 Import orders from a file
 - **Actor:** Planner.
-- **Main flow:** choose date and file (CSV/XLSX) → `POST /api/v1/orders/import` (multipart) → rows
-  parsed, coordinates taken from the file when present, otherwise geocoded → `ImportResultDTO` with
-  success count and per-row errors.
-- **Alternatives:** two delivery dates → `400`; a row with only one coordinate → error row naming the
-  column; unreadable file → `400`.
+- **Main flow:** choose date and input (`CSV (.csv)`, `JSON (.json)`, or text input; `OrderImportService`
+  does not support `.xlsx`) → `POST /api/v1/orders/import` (multipart) → size & row/geocode ceilings
+  checked (`SEC-LOW-001`) → rows parsed, coordinates taken from the input when present, otherwise
+  geocoded → `ImportResultDTO` with success count and per-row errors.
+- **Alternatives:** file > `10 MB` → `400` (`0040003`); > `25 000` rows (`gvrp.import.max-rows`) or
+  > `5 000` rows needing geocoding (`gvrp.import.max-geocode-rows`) → `400` (`0040001`) before
+  geocoding or DB write (`PR #51`); unsupported file extension or both/neither file & text → `400`;
+  two delivery dates → `400`; a row with only one coordinate → error row naming the column;
+  unreadable file → `400`. *Known defect (`#59`):* JSON import expects `camelCase` keys and echoes
+  `raw_data` in row errors.
 - **Rules:** BR-025, BR-022. **API:** `POST /api/v1/orders/import`.
 
 ### UC-D03-03 List and filter orders
 - **Actor:** Planner.
 - **Main flow:** open the dashboard → `GET /api/v1/orders?page=&size=&date=&status=&search=` → page of
-  orders with total count → map and list render from the same page.
-- **Alternatives:** malformed date or unknown status → `400`; no match → empty page.
+  orders with total count (`page >= 0`, `1 <= size <= 25 000`) → map and list render from the same
+  page.
+- **Alternatives:** malformed date or unknown status → `400`; out-of-range `page`/`size` → `400`
+  (`0040002`, `PaginationUtils`); no match → empty page.
 - **Rules:** BR-026. **API:** `GET /api/v1/orders`.
 
 ### UC-D03-04 View an order
@@ -162,7 +175,8 @@ Diagram: [use-case-D03.svg](diagrams/use-case-D03.svg) — source [use-case-D03.
   → each row validated against the status graph → `{updated[], failed[]}` → the UI toasts the counts
   and lists the failures.
 - **Alternatives:** unknown status string → `400`; a row in the wrong state → `failed[]` with the
-  transition message; foreign id → `failed[]` "not found in this branch".
+  transition message; missing or foreign id → `failed[]` with `order_code: null` and reason
+  `"Order not found in this branch"` (`SEC-014`).
 - **Rules:** BR-031…BR-034, BR-021. **API:** `PATCH /api/v1/orders/status`.
 
 ---
@@ -174,47 +188,58 @@ Diagram: [use-case-D04.svg](diagrams/use-case-D04.svg) — source [use-case-D04.
 ### UC-D04-01 Submit a planning job
 - **Actor:** Planner.
 - **Main flow:** select orders of one date and vehicles → optional preferences → `POST /api/v1/jobs/plan`
-  → Entry checks the 3-job limit, that every order is `SCHEDULED`, that one date is used, snapshots LEZ
-  rules and LEZ skills (BR-082/083) → job `PENDING` → asynchronous engine call.
-- **Alternatives:** a non-`SCHEDULED` order → `400` naming up to ten; two dates → `400`; 3 jobs already
-  running → `0040903`; no usable vehicle for an in-zone order → `400` naming zone and vehicle and no
-  job created; engine unreachable → the job is marked `FAILED` with "Cannot connect to optimization
-  engine…".
+  → Entry checks the 3 active-job limit (`PENDING` + `PROCESSING`), that every order is `SCHEDULED`,
+  that one date is used, snapshots LEZ rules and LEZ skills (BR-082/083) → job saved as `PENDING` →
+  `202 Accepted` → asynchronous engine call after transaction commit (`afterCommit()`) with
+  `X-Engine-Key`.
+- **Alternatives:** a non-`SCHEDULED` order → `409` (`0040901`) naming up to ten; missing or foreign
+  order/vehicle → identical `404` (`0040402`, no `field`, `SEC-017`); two dates → `400`; 3 jobs
+  already `PENDING` or `PROCESSING` → `400` (`0040903`, `JOB_LIMIT_EXCEEDED`); no usable vehicle for
+  an in-zone order → `400` naming zone and vehicle and no job created; engine unreachable → job
+  marked `FAILED` with "Cannot connect to optimization engine…".
 - **Rules:** BR-059…BR-063, BR-082, BR-083. **API:** `POST /api/v1/jobs/plan`.
 
 ### UC-D04-02 Monitor a job
 - **Actor:** Planner.
-- **Main flow:** the dialog polls `GET /api/v1/jobs/{id}/progress` (Entry proxies the engine) → percent,
-  message, remaining seconds → on completion the dialog opens the new solution.
-- **Alternatives:** job still `PENDING` → progress unavailable but not an error; engine unreachable →
-  the Entry answer degrades (no progress) and the UI keeps the previous value; a cancelled job stops
-  polling.
+- **Main flow:** the dialog polls `GET /api/v1/jobs/{id}/progress` (Entry proxies the engine with
+  `X-Engine-Key`) → percent, message, remaining seconds → on completion the dialog opens the new
+  solution.
+- **Alternatives:** job still `PENDING` or engine unreachable → Entry answers `204 No Content` and the
+  UI keeps the previous value; a cancelled job stops polling.
 - **Rules:** BR-065, BR-066. **API:** `GET /api/v1/jobs/{id}/progress`, `GET /api/v1/jobs/{id}`.
 
 ### UC-D04-03 Cancel jobs
 - **Actor:** Planner.
-- **Main flow:** cancel one or several running jobs → `PUT /api/v1/jobs` with the ids → Entry forwards
-  a cancel to the engine and marks them `CANCELLED` → `204`.
-- **Alternatives:** a job not `PROCESSING` → `0040901`; a foreign id → `404`.
+- **Main flow:** cancel one or several running jobs → `PUT /api/v1/jobs` with the ids → Entry marks
+  them `CANCELLED` and forwards cancel requests with `X-Engine-Key` after commit (`afterCommit()`) →
+  `204`. *Known defect (`#56`):* concurrent `EngineApiClientImpl.updateJobStatus` can overwrite
+  `CANCELLED` back to `PROCESSING` on a dispatch race.
+- **Alternatives:** a job not `PENDING`/`PROCESSING` (`!canBeCancelled()`) → `409` (`0040901`); a
+  foreign id → `404`.
 - **Rules:** BR-064, BR-069. **API:** `PUT /api/v1/jobs`.
 
 ### UC-D04-04 Receive an engine callback
 - **Actor:** Engine.
-- **Main flow (completion):** `POST /api/v1/solutions/callbacks/complete` → API key checked → job
-  resolved → idempotency and state guards (BR-066…BR-068) → solution, routes, stops, unassigned orders
-  and Pareto candidates persisted → routes certified with the job's ruleset snapshot → job `COMPLETED`
-  → success e-mail.
+- **Main flow (completion):** `POST /api/v1/solutions/callbacks/complete` with `X-API-Key` →
+  `ApiKeyAuthenticationFilter` grants `ROLE_ENGINE_SERVICE` (`SEC-012`) → job resolved and branch
+  ownership of all orders/vehicles checked (`SEC-013`) → idempotency and state guards (BR-066…BR-068)
+  → solution, routes, stops, unassigned orders and Pareto candidates persisted → routes certified with
+  the job's ruleset snapshot → job `COMPLETED` → success e-mail.
 - **Alternatives:** second completion → `200` ignored; job `PENDING` → `503` and the engine retries;
-  job `CANCELLED` → ignored; failure callback → job `FAILED` + failure e-mail sent directly;
-  cancellation callback → job `CANCELLED` and **no notification** (the cancellation e-mail method in
-  `EmailService` is never called); progress callback → accepted and logged, nothing stored.
+  job `CANCELLED` → `200` ignored; payload naming foreign or missing orders/vehicles → `422`
+  (`CallbackRejectedException`, `0040001`, nothing written, job not marked `FAILED`, `SEC-013`);
+  failure callback → job `FAILED` + failure e-mail sent directly; cancellation callback → job
+  `CANCELLED` and **no notification** (the cancellation e-mail method in `EmailService` is never
+  called); progress callback → accepted and logged, nothing stored.
 - **Rules:** BR-066…BR-069, BR-082. **API:** four callback endpoints.
 
 ### UC-D04-05 Browse job history
 - **Actor:** Planner.
-- **Main flow:** `GET /api/v1/jobs?limit=` → newest jobs of the branch with status, elapsed and
-  remaining seconds, `canBeCancelled` and the produced solution id → `/jobs/:id` opens one job.
-- **Alternatives:** no jobs → empty list; a job without a solution → `solutionId` null.
+- **Main flow:** `GET /api/v1/jobs?limit=` (`1 <= limit <= 200`, default `10`) → newest jobs of the
+  branch with status, elapsed and remaining seconds, `canBeCancelled` and the produced solution id →
+  `/jobs/:id` opens one job.
+- **Alternatives:** no jobs → empty list; a job without a solution → `solutionId` null; out-of-range
+  `limit` → `400` (`0040002`, `PaginationUtils`).
 - **Rules:** BR-001, BR-065. **API:** `GET /api/v1/jobs`.
 
 ---
@@ -270,11 +295,15 @@ Diagram: [use-case-D06.svg](diagrams/use-case-D06.svg) — source [use-case-D06.
 
 ### UC-D06-01 Send a route to a driver
 - **Actor:** Planner.
-- **Main flow:** open a route → choose a driver → `POST /api/v1/routes/{id}/send` → LEZ gate → leg
-  geometry filled if missing → new send `CURRENT`, previous sends `SUPERSEDED`.
-- **Alternatives:** solution not sendable → `400`; route without stops → `400`; driver of another
-  branch or disabled → `400`; LEZ violation → `422` with the verdict kept and no send; engine down
-  during leg fill → `502` and no send; concurrent send → `409`.
+- **Main flow:** open a route → choose a driver → `POST /api/v1/routes/{id}/send` → ownership and
+  membership verified before lock (`SEC-018`) → LEZ gate → leg geometry filled if missing → new send
+  `CURRENT`, previous sends `SUPERSEDED`.
+- **Alternatives:** missing or foreign solution, route, or ineligible/foreign driver → identical `404`
+  (`0040402`, checked before `findWithLockById`, `SEC-018`); solution not sendable → `400`; route
+  without stops → `400`; LEZ violation → `422` with the verdict kept and no send; engine down during
+  leg fill → `502` and no send; concurrent send → `409`. *Known defect (`#52`):* concurrent sends
+  under live DB contention can create duplicate `CURRENT` rows; *(`#54`):* client `SendRouteDialog`
+  may send a stale `routeId` with a different `solution_id`.
 - **Rules:** BR-051…BR-056, BR-079. **API:** `POST /api/v1/routes/{id}/send`.
 
 ### UC-D06-02 Review the sends of a route
@@ -383,29 +412,41 @@ Diagram: [use-case-D08.svg](diagrams/use-case-D08.svg) — source [use-case-D08.
 
 ### UC-D08-01 Run an optimisation
 - **Actor:** Entry API.
-- **Main flow:** `POST /api/v1/optimization` → job id validated → `202` with `engine-<jobId>` →
-  asynchronous solve: matrix build → optional clustering → jsprit solve → callback post (retry on
-  failure).
-- **Alternatives:** duplicate job id while running → `409`; missing required arrays → `400`.
+- **Main flow:** `POST /api/v1/optimization` (requires `X-Engine-Key`) → request & `EngineLimits`
+  validated → `202` with `engine-<jobId>` → asynchronous solve bounded by `SolverDeadline`
+  (`gvrp.limits.max-runtime-seconds`, default `7 200` s): matrix build → optional clustering → jsprit
+  solve → callback post with `X-API-Key` (retry on failure).
+- **Alternatives:** missing or wrong `X-Engine-Key` → `401` (`0040102`, `ServiceKeyFilter`);
+  `max_iterations` (`1..20 000`), `num_threads` (`1..16`), or missing required arrays → `400`
+  (`0040001`); list sizes above `gvrp.limits.*` (`orders > 25 000`, `vehicles > 5 000`,
+  `depots > 500`, `vehicle_types > 500`) → `413` (`0041301`); duplicate job id while running → `409`
+  (`0040901`). All errors use the unified `{"errors":[...]}` envelope (`PR #50`).
 - **Rules:** BR-065, BR-066. **API:** `POST /api/v1/optimization`.
 
 ### UC-D08-02 Observe progress and cancel
 - **Actor:** Entry API, Planner (through Entry).
-- **Main flow:** `GET /api/v1/optimization/{jobId}/progress` → percent and message;
-  `POST /api/v1/optimization/{jobId}/cancel` → the solver handle is cancelled at the next iteration
-  boundary; `GET /{jobId}/result` and `POST /{jobId}/resend` expose and re-post the spooled result.
-- **Alternatives:** unknown job → `404`; cancel after completion → `409`.
+- **Main flow:** `GET /api/v1/optimization/{jobId}/progress` (`X-Engine-Key`) → percent and message;
+  `POST /api/v1/optimization/{jobId}/cancel` (`X-Engine-Key`) → the solver handle is cancelled at the
+  next iteration boundary; `GET /{jobId}/result` and `POST /{jobId}/resend` expose and re-post the
+  spooled result (all authenticated by `X-Engine-Key`, `SEC-010`).
+- **Alternatives:** invalid `X-Engine-Key` → `401` (`0040102`); unknown job/result → `404` (`0040402`);
+  cancel after completion → `409` (`0040901`); resend callback failure → `502` (`0050002`); unified
+  `{"errors":[...]}` envelope (`PR #50`).
 - **Rules:** BR-064. **API:** four engine endpoints.
 
 ### UC-D08-03 Evaluate a plan and fetch leg geometry
 - **Actor:** Entry API.
-- **Main flow:** `POST /api/v1/optimization/evaluate` → totals, violations and per-route metrics without
-  persisting; `POST /api/v1/optimization/legs` → geometry and instructions for the given legs.
-- **Alternatives:** unknown order/vehicle id → `400`; GraphHopper unavailable → `502`.
+- **Main flow:** `POST /api/v1/optimization/evaluate` (`X-Engine-Key`) → totals, violations and
+  per-route metrics without persisting; `POST /api/v1/optimization/legs` (`X-Engine-Key`) → geometry
+  and instructions for the given legs.
+- **Alternatives:** invalid `X-Engine-Key` → `401` (`0040102`); `evaluate` stops >
+  `gvrp.evaluate.max-stops` (`200`) → `413` (`0041301`); `legs` points > `MAX_POINTS` (`1001`) or
+  unknown order/vehicle id → `400` (`0040001`); GraphHopper unavailable → `502` (`0050002`).
 - **Rules:** BR-056, BR-092. **API:** two engine endpoints.
 
 ### UC-D08-04 Check engine health
-- **Actor:** Operator. **Main flow:** `GET /api/v1/optimization/health` → status and version.
+- **Actor:** Operator. **Main flow:** exact `GET /api/v1/optimization/health` (single unauthenticated
+  endpoint exempt in `ServiceKeyFilter`) → status and service info.
 - **API:** `GET /api/v1/optimization/health`.
 
 ---

@@ -1,5 +1,5 @@
 @startuml
-!theme plain
+!include ../../_shared/puml-flow-theme.puml
 title Dispatch and callback — one planning job
 
 actor Planner
@@ -10,15 +10,15 @@ database "MySQL" as DB
 participant "Entry\nNotification\nlistener" as N
 
 Planner -> E: POST /api/v1/jobs/plan
-E -> DB: count PROCESSING jobs of the branch
-alt 3 already PROCESSING
+E -> DB: count PENDING + PROCESSING jobs of branch
+alt 3 already active
   E --> Planner: 400 / 0040903, no job row
 else accepted
   E -> DB: validate orders (SCHEDULED, one date),\nvehicles, compile LEZ snapshot
   E -> DB: insert job PENDING + input_data + lez_snapshot
-  E --> Planner: 200 job DTO
+  E --> Planner: 202 Accepted (job DTO)
   note over E: afterCommit()
-  E ->> G: POST /optimization (async thread)
+  E ->> G: POST /optimization (async, X-Engine-Key)
   G --> E: 202 {external_job_id: engine-<id>}
   E -> DB: job.status = PROCESSING
 end
@@ -26,15 +26,18 @@ end
 == Solver runs ==
 loop while solving
   Planner -> E: GET /jobs/{id}/progress
-  E -> G: GET /optimization/{id}/progress
+  E -> G: GET /optimization/{id}/progress (X-Engine-Key)
   G --> E: percent, phase, scenario
-  E --> Planner: same body (or empty when engine is down)
+  E --> Planner: 200 body (or 204 when unavailable)
 end
 
 == Completion ==
 G -> S: store pending/job-<id>.json.gz
-G ->> E: POST /solutions/callbacks/complete
-alt job still PENDING
+G ->> E: POST /solutions/callbacks/complete (X-API-Key)
+alt foreign/missing order or vehicle (SEC-013)
+  E --> G: 422 CallbackRejectedException (0040001)
+  G -> S: move to poison/ (nothing written)
+else job still PENDING
   E --> G: 503 JobNotReadyException
   G -> S: keep in pending/, retry after ~60 s
 else job PROCESSING or FAILED
@@ -46,9 +49,8 @@ else job PROCESSING or FAILED
 end
 
 == Failure path ==
-G ->> E: POST /solutions/callbacks/failed
-E -> DB: job FAILED + error message
+G ->> E: POST /solutions/callbacks/failed (X-API-Key)
+E -> DB: if PROCESSING: job FAILED + error message
 E -> E: failure e-mail (direct call, no event)
-
 
 @enduml

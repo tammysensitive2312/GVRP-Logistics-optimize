@@ -1,5 +1,6 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../_shared/puml-flow-theme.puml
 left to right direction
 skinparam packageStyle rectangle
 
@@ -41,9 +42,5 @@ U8 ..> COMPILE : <<include>>
 U10 ..> COMPILE : <<include>>
 U10 ..> U11 : <<include>>
 
-note right of U10
-  Status per route: UNCHECKED,
-  COMPLIANT, VIOLATION or the
-  derived STALE (never written).
-end note
+note "Route compliance status (UC-D07-10): UNCHECKED,\nCOMPLIANT, VIOLATION, or derived STALE (never written)." as N_STAT
 @enduml
