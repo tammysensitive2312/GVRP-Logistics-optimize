@@ -136,7 +136,7 @@
   },
   "implementation": {
     "status": "completed",
-    "commit": null,
+    "commit": "4fe8053",
     "basic_test_evidence": [
       "doc-integrity-check.mjs --strict-themes PASS (48 md, 42/42 SVGs, 42/42 theme-compliant, 0 broken links, 0 unknown UCs)",
       "coverage-audit.mjs PASS (48/48 UCs, 136/136 TC links resolved, 0 broken)",

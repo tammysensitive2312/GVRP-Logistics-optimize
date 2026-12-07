@@ -15,8 +15,8 @@
     "tools/qa-workflow"
   ],
   "graphHash": "dd102f16a0bb44c675032aab0813a841f1b446ea1fa8d99958fa094d0e8de614",
-  "state": "await_user_test",
-  "revision": 10,
+  "state": "done",
+  "revision": 12,
   "history": [
     {
       "revision": 1,
@@ -1097,6 +1097,34 @@
           "tools/qa-workflow/validate-work-item.test.mjs": "103c5a2e1cfea77047cc7c1e989a9150f56a61b55f03bef3be269a07c7e43b0d"
         }
       }
+    },
+    {
+      "revision": 11,
+      "from": "await_user_test",
+      "event": "accepted",
+      "to": "accepted",
+      "evidence": {
+        "user_acceptance": {
+          "path": "work-items/DOC-SYNC-001/user-acceptance.json",
+          "sha256": "a312ada1ebb7942313615bbc7c4f4c1faa4a417908c0b3d7025f9b37e2cc7d72"
+        }
+      },
+      "snapshot": "c59d94be78ac21ce1f53995cb930921a7f1d0b2cc9d93ce59330afa807d1ed0e",
+      "time": "2026-12-07T11:37:16.404Z"
+    },
+    {
+      "revision": 12,
+      "from": "accepted",
+      "event": "finish",
+      "to": "done",
+      "evidence": {
+        "closure": {
+          "path": "work-items/DOC-SYNC-001/closure.md",
+          "sha256": "a56243144e37bee68aebed77ed00ed4ebe8091720474128fa547c84644fd6b5a"
+        }
+      },
+      "snapshot": "c59d94be78ac21ce1f53995cb930921a7f1d0b2cc9d93ce59330afa807d1ed0e",
+      "time": "2026-12-07T11:37:16.639Z"
     }
   ],
   "handoff": "c59d94be78ac21ce1f53995cb930921a7f1d0b2cc9d93ce59330afa807d1ed0e",
