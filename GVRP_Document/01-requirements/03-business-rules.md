@@ -1,7 +1,7 @@
 # 03 — Business rules
 
-Every rule below is stated from the code at `c52bb17`. The *Source* column names where it is
-implemented; the *Status* column says how it is known, using the vocabulary of `AGENTS.md` §5:
+Every rule below is stated from the code on `master` (`a4dbae0`). The *Source* column names where it
+is implemented; the *Status* column says how it is known, using the vocabulary of `AGENTS.md` §5:
 
 - `VERIFIED` — asserted by an existing automated test or directly visible in a single named clause;
 - `PARTIALLY_VERIFIED` — implemented but only partially covered;
@@ -13,15 +13,15 @@ Rules are grouped by area; the numbering is stable and referenced from the basic
 
 | ID | Rule | Source | Status |
 |---|---|---|---|
-| BR-001 | The branch of a request is taken from the authenticated principal (`CurrentUserUtil.getCurrentBranchId()`), never from the body, path or query. | every controller | `VERIFIED` (tenant tests in `SolutionServiceTest`, `ComplianceReadServiceTest`) |
-| BR-002 | A resource looked up by id is also looked up by branch. Another branch's id behaves like a missing id: `404` with code `0040402`, so existence is not disclosed. | `findByIdAndBranchId` in repositories | `VERIFIED` (`SolutionServiceTest.getSolutionDetail_otherBranch_sameErrorAsUnknownId`) |
+| BR-001 | The branch of a request is taken from the authenticated principal (`CurrentUserUtil.getCurrentBranchId()`, populated from the reloaded user in `JwtAuthenticationFilter`, `SEC-016`), never from the body, path or query. | `JwtAuthenticationFilter`, controllers | `VERIFIED` (`TenantBindingAccessTest`, `SolutionServiceTest`) |
+| BR-002 | A resource looked up by id is also scoped by branch (`findByIdAndBranchId`, or branch/membership checks prior to `findWithLockById` in `SEC-018`). Another branch's or missing id produces identical `404` (`0040402`, no `field` disclosure in `submitJob`, `SEC-017`). | repositories, `OptimizationJobService`, `RouteSendService` | `VERIFIED` (`SolutionServiceTest`, `OptimizationJobTenantIsolationTest`, `RouteSendTenantIsolationTest`) |
 | BR-003 | A revision chain stays inside one branch and one solution: a revision must belong to the same solution as its parent. | `SolutionService`, `RouteCustomizationService` | `VERIFIED` (`revisionChain_otherBranch_notFound`) |
-| BR-004 | Batch operations are branch-scoped. Missing and foreign ids are reported per row in the failure list, not as a `404` for the whole call. | `OrderService.bulkUpdateStatus` | `VERIFIED` (`OrderBulkControllerTest.bulk_ok_returnsPartitionedReport`) |
-| BR-005 | The engine callback resolves the branch from the job it carries; the callback cannot name a branch. | `OptimizationCallbackService` | `VERIFIED` |
-| BR-006 | Authorisation is path-based in this order: `/api/v1/driver/**` needs `ROLE_DRIVER`; other `/api/v1/**` needs `ROLE_PLANNER`. | `SecurityConfig` | `VERIFIED` (`RoleAccessTest` 11/11) |
-| BR-007 | Public paths: `/api/v1/auth/**`, `/swagger-ui/**`, `/v3/api-docs/**`, `/actuator/health`, `/api/v1/solutions/callbacks/**`. Callbacks are additionally checked by the engine API-key filter. | `SecurityConfig`, `ApiKeyAuthenticationFilter` | `VERIFIED` |
-| BR-008 | A token is accepted only while its user exists, is enabled and not locked, and the token's user id matches the loaded user. | `JwtAuthenticationFilter` | `VERIFIED` (`JwtAuthenticationFilterTest` 7 cases) |
-| BR-009 | Login requires a branch name; the username is unique per branch, not globally. An unknown branch answers `0040402`, wrong credentials `0040101`. | `AuthController.login` | `PARTIALLY_VERIFIED` (no test for the branch-name failure path) |
+| BR-004 | Batch operations are branch-scoped. Missing and foreign ids are reported per row in the failure list with `orderCode: null` (`SEC-014`), not as a `404` for the whole call. | `OrderService.bulkUpdateStatus` | `VERIFIED` (`OrderBulkControllerTest.bulk_ok_returnsPartitionedReport`) |
+| BR-005 | The engine callback resolves the branch from the job it carries and rejects payloads naming foreign or missing orders/vehicles with `422` (`CallbackRejectedException`) before any write (`SEC-013`). | `OptimizationCallbackService` | `VERIFIED` (`SEC-013` runtime probe & callback tests) |
+| BR-006 | Authorisation is path-based in this order: `/api/v1/solutions/callbacks/**` needs `ROLE_ENGINE_SERVICE`; `/api/v1/driver/**` needs `ROLE_DRIVER`; other `/api/v1/**` needs `ROLE_PLANNER`. | `SecurityConfig` (`SEC-012`) | `VERIFIED` (`RoleAccessTest` 11/11) |
+| BR-007 | Public paths: `/api/v1/auth/**` (with `/register` returning `403`, `SEC-AUTH-002`), `/swagger-ui/**`, `/v3/api-docs/**`, `/actuator/health`. Engine callbacks require `ROLE_ENGINE_SERVICE` granted by `ApiKeyAuthenticationFilter` (constant-time `X-API-Key` compare, `SEC-004`, `SEC-012`). | `SecurityConfig`, `ApiKeyAuthenticationFilter` | `VERIFIED` |
+| BR-008 | A token is accepted only while its user exists, is enabled and not locked, and the token's `userId`, `branchId` and `role` claims all match the reloaded user (`SEC-016`). | `JwtAuthenticationFilter` | `VERIFIED` (`JwtAuthenticationFilterTest`, `JwtClaimBindingTest`, `TenantBindingAccessTest`) |
+| BR-009 | Login requires a branch name; the username is unique per branch in the auth flow (`users.username` is globally `UNIQUE` in schema, `05-data-architecture.md` §6). An unknown branch answers `0040402`, wrong credentials `0040101`. | `AuthController.login` | `PARTIALLY_VERIFIED` (no test for the branch-name failure path) |
 
 ## Master data
 
@@ -29,7 +29,7 @@ Rules are grouped by area; the numbering is stable and referenced from the basic
 |---|---|---|---|
 | BR-010 | Depot: name 2–100 characters, address 5–255, latitude −90…90, longitude −180…180, all required. | `DepotInputDTO` | `VERIFIED` (bean validation) |
 | BR-011 | Vehicle type: name and capacity required, capacity ≥ 1, costs and limits ≥ 0; optional `legalClass`, `grossWeightKg`, `energyType`, `emissionStandard`, and a `features` object. The emission factor is not a column: it is read from `vehicle_features.emissionFactor`. | `VehicleTypeInputDTO`, `VehicleFeaturesService` | `VERIFIED` (`VehicleTypeLegalAttributesTest` 6 cases) |
-| BR-012 | Creating a vehicle requires a fleet, a vehicle type, a start depot and an end depot; all must belong to the caller's branch, otherwise `404`. | `VehicleService` | `VERIFIED` (`VehicleServiceTest` 6 cases) |
+| BR-012 | Creating a vehicle validates branch ownership of fleet, type and start/end depots before checking license-plate uniqueness (`updateVehicle` checks own vehicle via `findByIdAndFleetBranchId` → global plate uniqueness → optional new depot/type ownership); foreign references → `404`, duplicate plate → `409` (`0040901`, `"License plate is not available."`, `SEC-007`). Vehicle list `size` is bounded `1..1000`. | `VehicleService`, `VehicleController` | `VERIFIED` (`VehicleServiceTest`, `PaginationUtils`) |
 | BR-013 | Creating a fleet requires a name (≤ 100) and at least one vehicle; each vehicle is validated like BR-012. | `FleetInputDTO`, `FleetService` | `VERIFIED` (`FleetServiceTest`) |
 | BR-014 | A permit belongs to a vehicle of the branch and to a zone; it carries an optional schedule, `validFrom`, `validTo`, `permitNo` and a note. A permit on another branch's vehicle answers `404`. | `VehiclePermitService` | `VERIFIED` (`BranchZoneControllerTest.permitOnOtherBranchVehicle_returns404`) |
 | BR-015 | There is no delete endpoint for a vehicle type. The admin screen still exposes a Delete action wired to `DELETE /api/v1/vehicle-types/{id}`, so deleting a type fails at runtime. | `VehicleTypeController` (POST/GET/PUT only), `api.service.ts` | `VERIFIED` (endpoint inventory; no server handler) |
@@ -42,24 +42,24 @@ Rules are grouped by area; the numbering is stable and referenced from the basic
 | BR-021 | Order status transitions: `SCHEDULED → ON_ROUTE \| UNASSIGNED \| REJECTED`; `ON_ROUTE → SERVICING`; `SERVICING → COMPLETED \| REJECTED`; `COMPLETED \| UNASSIGNED \| REJECTED → SCHEDULED`. Any other move is an invalid transition. | `OrderStatusTransitionService` | `VERIFIED` (transition tests) |
 | BR-022 | Coordinates are accepted together or not at all. Only one → `400` on field `latitude`. Neither → the address is geocoded; a geocoding miss → `400` on field `address`, telling the user to pick the point on the map. | `OrderService.resolveCoordinates` | `VERIFIED` (`OrderServiceGeocodingTest`, `CsvFileParserCoordinatesTest`) |
 | BR-023 | A new order starts `SCHEDULED`. A `status` in the create payload is rejected, so a client cannot create an order already `COMPLETED`. | `OrderInputCreateStatusTest` | `VERIFIED` |
-| BR-024 | Updating an order resolves the order inside the branch first; a foreign id answers `404` and no geocoding call is made. | `OrderService.updateOrder` | `VERIFIED` (by inspection; the ordering is asserted in a comment and in the code path) |
-| BR-025 | Import accepts a multipart file (CSV or XLSX), returns `ImportResultDTO` with a success count and per-row errors, and requires one delivery date for the whole file. Coordinates are optional per row; a row with only one coordinate is an error row naming the column. | `OrderImportService`, `CsvFileParser` | `VERIFIED` (`OrderImportDeliveryDateTest`, `CsvFileParserCoordinatesTest`) |
-| BR-026 | Order list: `page` (default 0), `size` (default 10), ordered by id descending; filters `date` (`yyyy-MM-dd`), `status` and free-text `search`. A malformed date or status answers `400`. | `OrderController`, `OrderService` | `VERIFIED` (`OrderBulkControllerTest.list_badDate_returns400`, `list_badStatus_returns400`, `list_forwardsFilters`) |
+| BR-024 | Updating an order resolves the order inside the branch first; a foreign id answers `404` and no geocoding call is made. | `OrderService.updateOrdersById` | `VERIFIED` (by inspection; the ordering is asserted in a comment and in the code path) |
+| BR-025 | Import accepts `CSV (.csv)`, `JSON (.json)`, or text input (10 MB file cap in `FileValidationUtils`; no `.xlsx`), enforces `25 000` max rows (`gvrp.import.max-rows`) and `5 000` max geocoded rows (`gvrp.import.max-geocode-rows`) with `400` before geocoding or DB writes (`SEC-LOW-001`, `PR #51`), and returns `ImportResultDTO`. | `OrderImportService`, `CsvFileParser`, `JsonFileParser` | `VERIFIED` (`OrderImportDeliveryDateTest`, `CsvFileParserCoordinatesTest`) |
+| BR-026 | Order list: `page >= 0` (default 0), `1 <= size <= 25 000` (default 10; out-of-range → `400 0040002`), ordered by `created_at` descending, then `id` descending; filters `date` (`yyyy-MM-dd`), `status` and free-text `search`. A malformed date or status answers `400`. | `OrderController`, `OrderService`, `PaginationUtils` | `VERIFIED` (`OrderBulkControllerTest`) |
 | BR-031 | Bulk status change is lenient: each input id ends in exactly one of `updated[]` or `failed[]`; a rejected row carries a reason. No row is silently dropped. | `OrderService.bulkUpdateStatus` | `VERIFIED` (`bulk_ok_returnsPartitionedReport`) |
 | BR-032 | Each row's transition is validated against BR-021 individually; one illegal row does not block the others. | `OrderStatusTransitionService.bulkTransitionLenient` | `VERIFIED` |
-| BR-033 | Missing and foreign ids appear in `failed[]` with reason `Order not found in this branch`. | `OrderService.bulkUpdateStatus` | `VERIFIED` |
+| BR-033 | Missing and foreign ids appear in `failed[]` with `orderCode: null` (`SEC-014`) and reason `Order not found in this branch`. | `OrderService.bulkUpdateStatus` | `VERIFIED` |
 | BR-034 | The bulk response is `{updated: [{id, status}], failed: [{id, orderCode, reason}]}` and always `200` when the request itself is valid. | `BulkUpdateOrderStatusResponse` | `VERIFIED` |
 
 ## Planning jobs and engine callbacks
 
 | ID | Rule | Source | Status |
 |---|---|---|---|
-| BR-060 | A branch may have at most 3 jobs in `PROCESSING`. A fourth request is refused with `0040903` (`JOB_LIMIT_EXCEEDED`). | `OptimizationJobService`, `AppConstant.maxConcurrentJobs` | `VERIFIED` (constant and guard by inspection) |
-| BR-061 | Only `SCHEDULED` orders can be planned. The error names up to ten offending orders and counts the rest. | `OptimizationJobService`, `OptimizationJobStatusMessageTest` | `VERIFIED` |
+| BR-060 | A branch may have at most 3 active jobs (`PENDING` + `PROCESSING`, `ACTIVE_JOB_STATUSES`, `R-1`). A fourth request fails with `400` and error code `0040903` (`JOB_LIMIT_EXCEEDED`). | `OptimizationJobService`, `AppConstant.maxConcurrentJobs` | `VERIFIED` |
+| BR-061 | Only `SCHEDULED` orders can be planned. A non-`SCHEDULED` order triggers `409` (`0040901`, `ResourceConflictException`), naming up to ten codes in `message`. | `OptimizationJobService`, `OptimizationJobStatusMessageTest` | `VERIFIED` |
 | BR-062 | One job covers exactly one delivery date. Two dates answer `400` and no ruleset is compiled, whether or not the branch has zones. | `requireSingleServiceDate`, `OptimizationJobLezTest` | `VERIFIED` |
 | BR-063 | The job's estimated duration is `min(5 + 2·orders + vehicles, 30)` minutes. It is an estimate for the UI, not a limit. | `estimateDuration` | `VERIFIED` |
-| BR-064 | Jobs can be cancelled only while `PROCESSING`; any other status answers `0040901` (`RESOURCE_CONFLICT`). Cancelling is a batch call `PUT /api/v1/jobs` with a list of ids; a foreign id answers `404`. | `OptimizationJobController.cancelJob`, `OptimizationJob.canBeCancelled` | `VERIFIED` |
-| BR-065 | Job states: `PENDING → PROCESSING → COMPLETED \| FAILED \| CANCELLED`. A job that never reaches the engine stays `PENDING` until the dispatch thread marks it `FAILED`. | `OptimizationJobStatus`, `EngineApiClientImpl` | `VERIFIED` |
+| BR-064 | Jobs can be cancelled only while `canBeCancelled()` (`status == PROCESSING` only; `PENDING`, `COMPLETED`, `FAILED`, and `CANCELLED` answer `409` (`0040901`)). Cancelling is `PUT /api/v1/jobs` with a list of ids, forwarding cancel requests after commit; foreign id → `404`. (*Known defect `#56`:* dispatch status update race can overwrite `CANCELLED` → `PROCESSING`.) | `OptimizationJobController.cancelJob`, `OptimizationJobService.cancelJobs`, `OptimizationJob.canBeCancelled` | `VERIFIED` |
+| BR-065 | Job states: `PENDING → PROCESSING → COMPLETED \| FAILED \| CANCELLED`. Dispatch runs after commit (`afterCommit()`). `GET /api/v1/jobs` enforces `1 <= limit <= 200` (`400 0040002` otherwise). | `OptimizationJobStatus`, `OptimizationJobService`, `EngineApiClientImpl` | `VERIFIED` |
 | BR-066 | A job produces at most one solution. A second completion callback for the same job is ignored (idempotent). | `OptimizationCallbackService` (guard on `solutionRepository.findByJobId`) | `VERIFIED` |
 | BR-067 | A completion callback that arrives while the job is still `PENDING` answers `503` (`JobNotReadyException`); the job is **not** marked `FAILED`, and the engine retries. | `OptimizationCallbackService` | `VERIFIED` |
 | BR-068 | A completion callback for a `COMPLETED` or `CANCELLED` job is ignored; for a `FAILED` job it is accepted and can complete it. | `OptimizationCallbackService` | `VERIFIED` |
@@ -82,10 +82,10 @@ Rules are grouped by area; the numbering is stable and referenced from the basic
 | ID | Rule | Source | Status |
 |---|---|---|---|
 | BR-051 | A route can be sent only when its solution is `SUCCESS` or `PARTIAL_SUCCESS`; `INFEASIBLE` and `INITIAL` are refused with `400`. | `RouteSendService.sendRoute` | `VERIFIED` (`RouteSendServiceTest.sendRoute_infeasibleSolution_rejects`) |
-| BR-052 | The route must belong to the solution named in the request, and it must have delivery stops. | `RouteSendService` | `VERIFIED` (`sendRoute_emptyRoute_rejects`) |
-| BR-053 | The driver must be an enabled `DRIVER` user of the same branch. | `RouteSendService` | `VERIFIED` (`sendRoute_wrongBranchDriver_rejects`) |
+| BR-052 | Solution ownership and route membership are verified before acquiring `findWithLockById` (`SEC-018`); missing or foreign solutions/routes answer identical `404` (`0040402`), and routes without delivery stops answer `400`. | `RouteSendService` | `VERIFIED` (`RouteSendTenantIsolationTest`, `sendRoute_emptyRoute_rejects`) |
+| BR-053 | The driver must be an enabled `DRIVER` user of the same branch; missing, foreign or ineligible drivers answer identical `404` (`0040402`, `SEC-018`). | `RouteSendService` | `VERIFIED` (`RouteSendTenantIsolationTest`, `sendRoute_wrongBranchDriver_rejects`) |
 | BR-054 | Sends are immutable history. A new send for the same route becomes `CURRENT` and flips its siblings to `SUPERSEDED` in one transaction. | `RouteSendService`, `SendStatus` | `VERIFIED` (`sendRoute_recordsCurrentAndSupersedesSiblings`) |
-| BR-055 | A concurrent send that loses the race re-reads and answers `409` (`RevisionConflictException`); it does not create a second `CURRENT` row. | `RouteSendService`, `RouteSendTransactionTest` | `VERIFIED` |
+| BR-055 | A concurrent send that loses the race re-reads and answers `409` (`RevisionConflictException`); under live DB contention a duplicate `CURRENT` race remains open (`#52`). | `RouteSendService`, `RouteSendTransactionTest` | `PARTIALLY_VERIFIED` (known defect `#52`) |
 | BR-056 | Missing leg geometry is filled from the engine at send time. If the engine is unavailable the send fails closed with `502` and no send row is created. | `RouteSendService`, `RouteSendServiceLezTest.sgT3` | `VERIFIED` |
 | BR-057 | A driver reads only their own sends. Another driver's send answers as forbidden/not found. | `RouteSendService.sendDetail` | `VERIFIED` (`sendDetail_foreignSend_forbidden`) |
 | BR-058 | Driver endpoints are read-only: there is no driver endpoint that changes an order, a send or a stop. Delivery status is not written by the driver view. | `DriverController` | `VERIFIED` (endpoint inventory) |

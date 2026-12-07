@@ -17,13 +17,15 @@ Planner -> UI: Drag/reorder stop or click Undo
 UI -> UI: Set previewStale = true\n(Save disabled); debounce 350 ms
 UI -> Entry: POST /api/v1/solutions/{id}/evaluate\n{routes: [{vehicle_id, stop_order_ids[]}]}
 Entry -> DB: Load base solution (branch-scoped)
-alt Foreign/missing solution or invalid plan\n(empty route, duplicate/changed orders)
-  Entry --> UI: 400 (0040402 / 0040001, BR-094)
+alt Foreign or missing solution
+  Entry --> UI: 404 (0040402 resource=solutions)
+else Invalid plan (empty route, duplicate/changed orders)
+  Entry --> UI: 400 (0040001, BR-094)
 else Valid draft
   Entry -> Entry: Pre-check OVER_CAPACITY &\nSKILL_MISMATCH
-  Entry -> Engine: POST /api/v1/optimization/evaluate
-  alt Engine unreachable / timeout
-    Engine --> Entry: Timeout / 5xx
+  Entry -> Engine: POST /api/v1/optimization/evaluate\n(header: X-Engine-Key)
+  alt Engine unreachable / timeout / 401
+    Engine --> Entry: Timeout / 401 / 5xx
     Entry --> UI: 502 (0050002) — edits kept,\nshow Retry button
   else Evaluated
     Engine --> Entry: Recalculated stops, totals,\nviolations, feasible
@@ -43,7 +45,7 @@ alt Base is no longer latest revision
   Entry --> UI: 409 (0040901, latest revision id)
   UI -> UI: Show conflict banner + Load latest;\nrefresh preview
 else Base is latest
-  Entry -> Engine: Re-evaluate routes server-side
+  Entry -> Engine: Re-evaluate routes server-side (X-Engine-Key)
   Entry -> LEZ: Re-check current LEZ rules
   alt !feasible or any hard violation\n(other than UNASSIGNED_INCREASE)
     Entry --> UI: 422 (0042201) — not saved;\nclient refreshes preview

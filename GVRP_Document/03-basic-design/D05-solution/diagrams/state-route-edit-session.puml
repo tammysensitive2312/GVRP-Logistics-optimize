@@ -13,7 +13,7 @@ state "Edit Session (editing = true)" as EditSession {
   state Evaluating : evaluating = true\nPOST /solutions/{id}/evaluate\n"Recalculating times and totals..."
   state PreviewFeasible : preview.feasible = true, previewStale = false\nFresh times & totals applied\nSave revision enabled
   state PreviewInfeasible : preview.feasible = false\nViolations list shown\nSave revision disabled
-  state EvaluateError : evaluateError != null (400 / 502)\nDraft edits preserved\nRetry & Discard available
+  state EvaluateError : evaluateError != null (400 / 404 / 502)\nDraft edits preserved\nRetry & Discard available
   state Saving : saving = true\nPOST /solutions/{id}/revisions\nControls locked
   state Conflict409 : saveConflict = true (HTTP 409)\nBanner + "Load latest" action\n(preview auto-refreshes)
 
@@ -21,7 +21,7 @@ state "Edit Session (editing = true)" as EditSession {
 
   Evaluating --> PreviewFeasible : 200 feasible = true
   Evaluating --> PreviewInfeasible : 200 feasible = false
-  Evaluating --> EvaluateError : 400 / 502 / network error
+  Evaluating --> EvaluateError : 400 / 404 / 502 / network error
 
   PreviewFeasible --> Debouncing : Drag stop / Undo
   PreviewInfeasible --> Debouncing : Drag stop / Undo

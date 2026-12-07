@@ -1,9 +1,9 @@
 @startuml
-!theme plain
+!include ../../../_shared/puml-flow-theme.puml
 actor Planner
 participant "E-mail client" as MAIL
 participant "SolutionLinkComponent\nroute ''" as LINK
-participant "Login screen" as LOGIN
+participant "Login screen +\nSessionResetService" as LOGIN
 participant "SolutionStore" as STORE
 participant "Entry API\nGET /solutions/{id}" as API
 
@@ -14,18 +14,22 @@ MAIL -> LINK: open '/' with ?solution=<id>
 alt parameter missing or not a positive integer
   LINK -> LINK: navigate /main (authenticated) or /login
 else anonymous
-  LINK -> LINK: app state lastUrl = "/?solution=<id>"
+  LINK -> LINK: store lastUrl = "/?solution=<id>"
   LINK -> LOGIN: navigate /login
   Planner -> LOGIN: log in
+  LOGIN -> LOGIN: SessionResetService.resetBranchState() (SEC-011)
   LOGIN -> LINK: navigateByUrl(lastUrl)
 end
 LINK -> STORE: loadById(id)
 STORE -> API: GET /api/v1/solutions/{id}
 alt own branch
-  API --> STORE: 200 solution
+  API --> STORE: 200 SolutionDetailResponseDTO
   LINK -> LINK: success toast, navigate /main
-else foreign, unknown or server error
-  API --> STORE: error
+else foreign or unknown solution
+  API --> STORE: 404 + 0040402
+  LINK -> LINK: error toast, navigate /main
+else server error
+  API --> STORE: 5xx
   LINK -> LINK: error toast, navigate /main
 end
 @enduml

@@ -30,7 +30,7 @@ meant to be produced or started.
 | Requirement | Version used | Why |
 |---|---|---|
 | JDK | 21 (CI: Temurin 21; local baseline: 21.0.1) | Both services compile with `release 21`; the engine enables virtual threads |
-| MySQL | 8 (schema uses `POINT`, `MULTIPOLYGON`, `JSON`, `ENUM`, SRID 4326, spatial indexes) | `ddl-auto=validate` refuses to start on a different schema |
+| MySQL | 8 (schema uses `POINT`, `MULTIPOLYGON`, `JSON`, `ENUM`, SRID 4326, spatial indexes) | schema SQL files live in `database/`; tracked config sets `ddl-auto=update` (Gate B targets `validate`) |
 | Maven wrapper | bundled (`mvnw`, `mvnw.cmd`) for both services | build and test |
 | Node.js | 20 (CI) | client build and tests |
 | Chrome / Chromium | headless | client unit tests (Karma) |
@@ -72,35 +72,39 @@ planning succeeds and results never come back.
 
 | Property group | Purpose | Value in the repository |
 |---|---|---|
-| `spring.datasource.*` | MySQL connection | present, with credentials inline |
-| `spring.jpa.hibernate.ddl-auto` | schema validation | `validate` |
-| `spring.gvrp.jwt.secret-key`, `expiration-ms` | token signing and lifetime | present; 24 h lifetime |
-| `spring.mail.*` | SMTP | present |
-| `geocoding.goong.*`, `geocoding.enabled` | Geocoding provider | present |
-| `spring.optimization.engine.url`, `engine.api.key` | Engine base URL and shared key | present |
-| `engine.api.key` (inbound) | key Entry accepts on callbacks | present |
+| `spring.profiles.active` | local profile activation | `${SPRING_PROFILES_ACTIVE:local}` |
+| `spring.datasource.*` | MySQL connection | `url`, `username=root`, `password=${GVRP_DB_APP_PASSWORD:}` |
+| `spring.jpa.hibernate.ddl-auto` | schema mode | `update` |
+| `spring.gvrp.jwt.secret-key`, `expiration-ms` | token signing and lifetime | `${GVRP_JWT_SECRET:}`; 24 h (`86400000` ms) lifetime |
+| `spring.mail.*` | SMTP | `host=smtp.gmail.com`, `port=587`, `${GVRP_MAIL_USERNAME:}`, `${GVRP_MAIL_PASSWORD:}` |
+| `geocoding.goong.*`, `geocoding.enabled` | Geocoding provider | `${GVRP_GOONG_API_KEY:}`, `enabled=true` |
+| `spring.optimization.engine.url`, `engine.inbound-key` | Engine base URL and outbound `X-Engine-Key` | `http://localhost:8081/api/v1`, `${GVRP_ENGINE_INBOUND_KEY:}` |
+| `engine.api.key` | callback `X-API-Key` verified on `/api/v1/solutions/callbacks/**` | `${GVRP_ENGINE_CALLBACK_KEY:}` |
+| `gvrp.import.*` | import row & geocode ceilings | `max-rows=25000`, `max-geocode-rows=5000` |
 | `gvrp.cleanup.*` | retention sweep | `enabled=true`, **`dry-run=true`** |
-| `spring.app.frontend.url` | base URL used in e-mail links | present |
+| `spring.app.frontend.url` | base URL used in e-mail links | `http://localhost:4200` |
 
-Profiles: only `application-local.properties` exists, and it holds the same key set as the main
-file. Nothing selects a profile — not the properties, not a descriptor — so `application-local` is
-inert unless `--spring.profiles.active=local` is passed explicitly. There is no prod profile file:
-a production deployment overrides values through environment variables or command-line arguments,
-and no descriptor shows which ones it overrides.
-
-Several secrets are stored as literal values in tracked property files. Property names are listed
-here deliberately; the values are not reproduced. This is security finding SEC-001.
+Both services set `spring.profiles.active=${SPRING_PROFILES_ACTIVE:local}` in their tracked
+`application.properties`, replace all secret literals with `${ENV:}` placeholders, and ship tracked
+`application-local.properties.example` templates for the gitignored `application-local.properties`
+(`SEC-001` partially fixed; enforced in CI by `tools/check-secrets.mjs`). A production deployment
+supplies real values through environment variables or externalized local config. Property names are
+listed here; secret values are never reproduced. See `docs/security/SECURITY_CHECKLIST.md` (`SEC-001`
+for remaining DB `root` user, Gmail/Goong provider rotations, and git history).
 
 ### Engine
 
 | Property | Value |
 |---|---|
+| `spring.profiles.active` | `${SPRING_PROFILES_ACTIVE:local}` |
 | `server.port` | `8081` |
 | `graphhopper.osm.file` | `./.data/vietnam-251213.osm.pbf` |
 | `graphhopper.graph.location` | `./.cache/routing-graph` |
 | `graph.encoded_values` | `road_access` |
 | `spring.optimization.entry.url` | `http://localhost:8080/api/v1` |
-| `entry.api-key` | shared key, inline value |
+| `entry.api-key` | `${GVRP_ENGINE_CALLBACK_KEY:}` (sent as `X-API-Key` on callbacks) |
+| `gvrp.security.inbound-key` | `${GVRP_ENGINE_INBOUND_KEY:}` (required `X-Engine-Key`; fail-closed if empty) |
+| `gvrp.limits.*` | `max-iterations=20000`, `max-threads=16`, `max-orders=25000`, `max-vehicles=5000`, `max-depots=500`, `max-vehicle-types=500`, `max-runtime-seconds=7200` |
 | `gvrp.result-spool.dir` | `./.data/results` |
 | `gvrp.result-spool.max-attempts` | `20` |
 | `gvrp.result-spool.retry.initial-delay-ms` / `interval-ms` | `60000` / `120000` |
@@ -123,7 +127,7 @@ Permissions are read-only and a concurrency group cancels superseded runs.
 | `entry-api` | `mvnw verify` with two test classes excluded | yes |
 | `client-build` | `npm ci` then `npm run build` | yes |
 | `client-test` | Chrome sandbox sysctl, then `ng test --watch=false --browsers=ChromeHeadless` | yes (245/245 since 2026-10-23) |
-| `tools` | `node --test` for the workflow and session-brief tools | yes |
+| `tools` | `node --test` (`workflow.test.mjs`, `session-brief.test.mjs`, `check-secrets.test.mjs`), `node tools/check-secrets.mjs`, and `GVRP_Benchmark/evaluator` Python `unittest` | yes |
 
 There is no deploy job, no artifact upload and no environment protection. CI proves the code builds
 and its test suite passes; it proves nothing about a running deployment.
@@ -162,20 +166,22 @@ Facts a runbook must state, because they are surprising and all follow from the 
 Not enforced, and it matters:
 
 1. MySQL reachable and schema applied.
-2. Entry starts (`ddl-auto=validate` compares the schema and aborts on drift).
-3. Engine starts (builds or loads the routing graph; this is the slow step).
+2. Entry starts (`ddl-auto=update` alters schema if needed; does not fail fast on drift like `validate`).
+3. Engine starts (builds or loads the routing graph; refuses protected calls unless `gvrp.security.inbound-key` / `GVRP_ENGINE_INBOUND_KEY` is configured).
 4. Client served; `apiUrl` is `/api/v1`, so it must be served from the same origin as Entry or behind
    a proxy that forwards `/api`.
 
-If the engine starts before Entry, planning requests fail until Entry is up. If Entry starts against
-an empty database, it fails fast, which is the intended behaviour of `validate`.
+If the engine starts before Entry, planning requests fail until Entry is up. If `GVRP_ENGINE_INBOUND_KEY`
+is unset or mismatches `engine.inbound-key`, Engine refuses every protected request with `401`.
 
 ## Sources
 
 `GVRP_Entry_API/Dockerfile` (empty), `.github/workflows/ci.yml`, `.github/dependabot.yml`,
 `GVRP_Entry_API/src/main/resources/application.properties`,
-`GVRP_Entry_API/src/main/resources/application-local.properties`,
-`GVRP_Entry_API/src/main/resources/database/**`, `GVRP_Entry_API/pom.xml`, `GVRP_Engine_API/pom.xml`,
-`GVRP_Engine_API/src/main/resources/application.properties`, `GVRP_Engine_API/.gitignore`,
+`GVRP_Entry_API/src/main/resources/application-local.properties.example`,
+`GVRP_Entry_API/src/main/resources/database/**` (10 SQL files), `GVRP_Entry_API/pom.xml`, `GVRP_Engine_API/pom.xml`,
+`GVRP_Engine_API/src/main/resources/application.properties`,
+`GVRP_Engine_API/src/main/resources/application-local.properties.example`,
+`GVRP_Engine_API/.gitignore`, `tools/check-secrets.mjs`,
 `GVRP_Entry_client_v2/package.json`, `GVRP_Entry_client_v2/proxy.conf.json`,
 `GVRP_Entry_client_v2/src/environments/environment.ts`.

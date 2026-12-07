@@ -1,0 +1,7 @@
+{
+  "revision": 8,
+  "artifacts": {
+    "verification": "work-items/DOC-SYNC-001/verification.md",
+    "handoff": "work-items/DOC-SYNC-001/handoff.md"
+  }
+}

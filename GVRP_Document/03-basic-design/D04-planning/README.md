@@ -32,27 +32,27 @@ Both `/jobs` routes use `MainLayoutComponent` and are guarded by `AuthGuard` and
 ## 2. API
 
 Nine endpoints. The five job endpoints require `ROLE_PLANNER` and are branch-scoped. The four callback
-endpoints are `permitAll` at the chain level and gated only by the engine API key filter
-(`02-system-design/04-security-and-tenancy.md` §3).
+endpoints require `hasRole("ENGINE_SERVICE")` via `ApiKeyAuthenticationFilter` validating `X-API-Key`
+(`SEC-012`; see `02-system-design/04-security-and-tenancy.md` §3).
 
 | Method | Path | Request | Success | Notes |
 |---|---|---|---|---|
-| POST | `/api/v1/jobs/plan` | `RoutePlanningRequest` | **`202`** `OptimizationJobDTO` (`PENDING`) | engine call happens after commit, see §3 |
-| GET | `/api/v1/jobs` | `limit` (default 10) | `200 OptimizationJobDTO[]` | `ORDER BY created_at DESC`; no upper bound on `limit` |
-| GET | `/api/v1/jobs/{id}` | — | `200 OptimizationJobDTO` | |
-| GET | `/api/v1/jobs/{id}/progress` | — | `200` map, or **`204`** | proxied to the engine; `204` when the engine does not know the job (404) **or is unreachable** |
-| PUT | `/api/v1/jobs` | `BulkEditJobRequest {ids}` | `204` | cancels every listed job, all-or-nothing |
-| POST | `/api/v1/solutions/callbacks/complete` | `EngineCallbackRequest.CompletionCallback` | `200` (or `503`) | persists the solution, see §4 |
-| POST | `/api/v1/solutions/callbacks/failed` | `FailureCallback {job_id, error_message}` | `200` | |
-| POST | `/api/v1/solutions/callbacks/cancelled` | `CancellationCallback {job_id, reason}` | `200` | |
-| POST | `/api/v1/solutions/callbacks/progress` | `ProgressCallback` | `200` | stub: nothing calls it and the handler writes nothing |
+| POST | `/api/v1/jobs/plan` | `RoutePlanningRequest` | **`202`** `OptimizationJobDTO` (`PENDING`) | engine call happens after commit (`X-Engine-Key`), see §3 |
+| GET | `/api/v1/jobs` | `limit` (`1 <= limit <= 200`, default `10`) | `200 OptimizationJobDTO[]` | `ORDER BY created_at DESC`; `PaginationUtils.limitRequest` rejects out-of-range `limit` with `400` (`0040002`) |
+| GET | `/api/v1/jobs/{id}` | — | `200 OptimizationJobDTO` | unknown/foreign ID → `404` (`0040402`) |
+| GET | `/api/v1/jobs/{id}/progress` | — | `200` map, or **`204`** | proxied to Engine with `X-Engine-Key`; `204` when Engine does not know the job or is unreachable |
+| PUT | `/api/v1/jobs` | `BulkEditJobRequest {ids}` | `204` | cancels listed `PROCESSING` jobs, all-or-nothing, forwards cancel after commit |
+| POST | `/api/v1/solutions/callbacks/complete` | `EngineCallbackRequest.CompletionCallback` | `200` (or `503`) | `ROLE_ENGINE_SERVICE`; persists the solution after `SEC-013` branch check, see §4 |
+| POST | `/api/v1/solutions/callbacks/failed` | `FailureCallback {job_id, error_message}` | `200` | `ROLE_ENGINE_SERVICE`; updates `PROCESSING` jobs |
+| POST | `/api/v1/solutions/callbacks/cancelled` | `CancellationCallback {job_id, reason}` | `200` | `ROLE_ENGINE_SERVICE`; updates `PROCESSING` jobs |
+| POST | `/api/v1/solutions/callbacks/progress` | `ProgressCallback` | `200` | `ROLE_ENGINE_SERVICE`; stub (logs only, writes nothing) |
 
 ### `RoutePlanningRequest`
 
 | Field | Constraint / default |
 |---|---|
-| `order_ids` | `@NotEmpty` |
-| `vehicle_ids` | `@NotEmpty` |
+| `order_ids` | `@NotEmpty` + `@Size(min = 1)` (`400` + `0040001` if missing or empty) |
+| `vehicle_ids` | `@NotEmpty` + `@Size(min = 1)` (`400` + `0040001` if missing or empty) |
 | `preferences.goal` | `MINIMIZE_COST` (default), `MINIMIZE_DISTANCE`, `MINIMIZE_CO2`, `BALANCED` |
 | `preferences.speed` | `FAST`, `NORMAL` (default), `HIGH_QUALITY` |
 | `preferences.allow_unassigned_orders` | default `false` |
@@ -73,58 +73,42 @@ created_at, completed_at, cancelled_at, elapsed_seconds, remaining_seconds, can_
 
 `OptimizationJobService.submitJob`, one transaction, in this order (see `sequence-job-submit.puml`):
 
-1. **Concurrency limit** — at most 3 jobs of the branch in `PROCESSING` (BR-060), else `400` + `0040903`.
-2. **Orders** — every id exists (`400` + `0040402`, `resource: orders`), belongs to the branch (same code,
-   `field` = the codes), is `SCHEDULED` (`400` + `0040901`, message names ≤ 10 codes, BR-061) and has a
-   location (`400` + `0040001`).
-3. **Vehicles** — every id exists (`0040402`, `field` = missing ids), belongs to a fleet of the branch
-   (`0040402`), is `AVAILABLE` (`0040901`) and has a start and an end depot (`0040901`, `resource: depots`).
-4. **One delivery date** (BR-062) — two or more dates answer `400` + `0040001`, `field: deliveryDate`, before
-   any LEZ compilation.
-5. **LEZ** — `RestrictionCompiler.compile(branch, date, vehicles, orders)`; vehicles whose depot lies in a zone
-   that bans them all day are dropped. If none is left: `400` + `0040001` naming zones and vehicle ids
-   (BR-083). In-zone orders and allowed vehicles receive `LEZ_<key>` skills.
-6. **Persist** — the job row (`PENDING`, serialised input, LEZ snapshot, estimated duration BR-063).
-7. **Dispatch after commit** — `EngineApiClient.submitOptimizationAsync` runs in a
-   `TransactionSynchronization.afterCommit`, so a rolled-back submission never reaches the engine. The async
-   client sets `PROCESSING` on a `202` and `FAILED` on anything else (BR-065).
+1. **Active-job cap (`R-1`):** at most 3 jobs of the branch in `ACTIVE_JOB_STATUSES` (`PENDING` + `PROCESSING`, BR-060), else `400` + `0040903`.
+2. **Orders (`SEC-017`):** missing or foreign-branch IDs throw identical **`404` + `0040402`** without `field` (`requireAllInBranch`); non-`SCHEDULED` orders throw **`409` + `0040901`** (`ResourceConflictException`, BR-061, message names up to 10 codes and `field` carries all codes); missing coordinates throw `400` + `0040001` (`field: location`).
+3. **Vehicles (`SEC-017`):** missing or foreign-branch IDs throw identical **`404` + `0040402`** without `field`; non-`AVAILABLE` vehicles or vehicles missing `startDepot`/`endDepot` throw **`409` + `0040901`** (`ResourceConflictException`).
+4. **One delivery date (BR-062):** two or more delivery dates throw `400` + `0040001` (`field: deliveryDate`) before LEZ compilation.
+5. **LEZ:** `RestrictionCompiler.compile(branch, date, vehicles, orders)` drops vehicles banned all day at their depot; if none remain, throws `400` + `0040001` naming zones and vehicles (BR-083). Allowed vehicles and in-zone orders receive `LEZ_<key>` skills.
+6. **Persist:** inserts `optimization_jobs` row (`PENDING`, serialised input, `lez_snapshot`, estimated duration BR-063).
+7. **Dispatch after commit:** `EngineApiClientImpl.submitOptimizationAsync` runs in `TransactionSynchronization.afterCommit`, calling Engine `POST /api/v1/optimization` with `X-Engine-Key`, setting `PROCESSING` on `202` or `FAILED` on failure (BR-065).
 
 The response is `202 Accepted` with the `PENDING` job; the client polls `GET /jobs/{id}` and
 `GET /jobs/{id}/progress`.
 
 ---
 
-## 4. Callbacks
+## 4. Callbacks (`SEC-012`, `SEC-013`)
 
-Callback processing is described in detail in `02-system-design/03-integration.md` (§ callbacks). The
-basic-design facts the screens depend on:
+Callback processing is described end-to-end in `02-system-design/03-integration.md` (§3).
 
 | Callback | Accepted when job is | Effect | Otherwise |
 |---|---|---|---|
-| complete | `PROCESSING` or `FAILED` | solution, routes, stops and unassigned rows persisted; served orders `ON_ROUTE`, unassigned `UNASSIGNED`; routes certified with the job's LEZ snapshot (BR-082); job `COMPLETED` | `PENDING` → `503` (engine retries, BR-067); `COMPLETED`/`CANCELLED` → ignored (BR-066, BR-068) |
-| failed | `PROCESSING` | job `FAILED`, `completed_at`, `error_message`; failure e-mail (errors swallowed) | ignored with a warning (`200`) |
-| cancelled | `PROCESSING` | job `CANCELLED` | ignored |
-| progress | any | none | — |
+| complete | `PROCESSING` or `FAILED` | checks branch ownership of all payload orders & vehicles (`SEC-013`); inserts solution, routes, stops, unassigned rows, Pareto candidates; served orders → `ON_ROUTE`, unassigned → `UNASSIGNED`; certifies routes with LEZ snapshot (BR-082); job → `COMPLETED`; publishes completion event → `EmailService.sendOptimizationSuccessEmail` | unknown `job_id` → **`404`** (`0040402`); foreign/missing orders/vehicles → **`422`** (`CallbackRejectedException`, `0040001`, nothing written, job NOT marked `FAILED`); `PENDING` → `503` (engine retries, BR-067); `COMPLETED`/`CANCELLED` → `200` ignored (BR-066, BR-068) |
+| failed | `PROCESSING` | job → `FAILED`, `completed_at`, `error_message`; calls `EmailService.sendOptimizationFailureEmail` directly (email failures logged/swallowed) | unknown `job_id` → **`404`** (`0040402`); any non-`PROCESSING` status → `200` ignored |
+| cancelled | `PROCESSING` | job → `CANCELLED`, `completed_at`, `error_message` (`reason` or `"Cancelled"`; **no e-mail sent** — `EmailService`'s cancellation mail method is never invoked; note `cancelled_at` is set by `PUT /api/v1/jobs`, not by the callback) | unknown `job_id` → **`404`** (`0040402`); any non-`PROCESSING` status → `200` ignored |
+| progress | any | logged only, nothing persisted | — |
 
-An unknown `job_id` on the failure callback raises `DataInvalidException` (`0040402`), answered `400`.
-`ASSUMPTION:` the engine's failure path does not spool or retry (`sequence-failure-callback.puml`), so such a
-callback is lost; only the completion payload is spooled.
+Note: Engine's `CallbackService` only spools & retries completion callbacks (`ResultSpool` + `CallbackRetryScheduler`); failure and cancellation callbacks are fire-and-forget.
 
 ---
 
-## 5. Cancellation
+## 5. Cancellation & open defect `#56`
 
 `PUT /api/v1/jobs` with `{ids: [...]}`:
 
-* the whole list is loaded; any missing or foreign id → `400` + `0040402` for the **whole request**, nothing
-  cancelled;
-* any job not `PROCESSING` → `400` + `0040901` *Job can't be cancelled*, nothing cancelled (BR-064);
-* otherwise every job is set `CANCELLED` with one `cancelled_at`, saved, and then
-  `EngineApiClient.requestCancel` is called per job — best effort: an unreachable engine only logs a warning,
-  the Entry row stays `CANCELLED`.
-
-BR-064 says a foreign id answers `404`; the implemented status is `400` (same exception-class mapping as
-D03, `common/README.md` §5).
+* the whole list is loaded; any missing or foreign-branch ID throws **`404` + `0040402`** (`requireAllInBranch`, `ResourceNotFoundException`) — nothing is cancelled;
+* any job where `!job.canBeCancelled()` (i.e. `status != PROCESSING`, including `PENDING`, `COMPLETED`, `FAILED`, `CANCELLED`) throws **`409` + `0040901`** (`ResourceConflictException`, `"Job can't be cancelled"`) — nothing is cancelled;
+* otherwise every job is updated to `CANCELLED` with `cancelled_at` and saved; cancel calls (`engineApiClient::requestCancel` with `X-Engine-Key`) run **after commit (`afterCommit()`)** and are best-effort.
+* **Known defect (`#56`):** `EngineApiClientImpl.updateJobStatus` can overwrite a `CANCELLED` job back to `PROCESSING` on a race with dispatch if `PUT /api/v1/jobs` ran while dispatch was in flight.
 
 ---
 
@@ -132,29 +116,32 @@ D03, `common/README.md` §5).
 
 | Situation | Status | Code |
 |---|---|---|
-| bean validation (empty `order_ids`/`vehicle_ids`) | 400 | `0040001`, one detail per field |
-| 3 jobs already processing | 400 | `0040903` |
-| unknown/foreign order, vehicle, job | 400 | `0040402` |
-| order not `SCHEDULED`, vehicle not `AVAILABLE`, vehicle without depots, job not cancellable | 400 | `0040901` |
-| two delivery dates; no usable vehicle (LEZ); order without location | 400 | `0040001` |
-| completion callback while `PENDING` | 503 | `0050001` (`JobNotReadyException`) |
-| callback without a valid API key | 401 | filter body, not the envelope (`common/README.md` §6) |
+| `@NotEmpty`/`@Size(min=1)` violation on `order_ids` / `vehicle_ids`, two delivery dates, all vehicles LEZ-banned, order without location | `400` | `0040001` |
+| out-of-range `limit` on `GET /api/v1/jobs` (`limit < 1` or `> 200`) | `400` | `0040002` (`PaginationUtils`) |
+| branch already has 3 active (`PENDING` + `PROCESSING`) jobs | `400` | `0040903` (`JOB_LIMIT_EXCEEDED`) |
+| missing or foreign order, vehicle, or job ID (incl. callback unknown `job_id`) | **`404`** | `0040402` (`ResourceNotFoundException`, no `field` on `SEC-017`) |
+| order not `SCHEDULED`, vehicle not `AVAILABLE`, vehicle missing depots, or job `!canBeCancelled()` (`status != PROCESSING`) | **`409`** | `0040901` (`ResourceConflictException`) |
+| completion callback referencing foreign/missing order or vehicle (`SEC-013`) | **`422`** | `0040001` (`CallbackRejectedException`) |
+| completion callback while job is still `PENDING` | `503` | `0050001` (`JobNotReadyException`) |
+| callback missing `X-API-Key` | `401` | `0040102` unified envelope (`JwtAuthenticationEntryPoint`) |
+| callback with present-but-invalid `X-API-Key` | `401` | non-envelope JSON (`ApiKeyAuthenticationFilter`) |
 
 ---
 
 ## 7. Data touched
 
-`optimization_jobs` (all), `orders` and `vehicles` (read at submission; orders' status written by the
-completion callback), `solutions`, `routes`, `route_stops`, `unassigned_orders`, `pareto_candidates`
-(written by the completion callback), LEZ tables (read by the compiler). `input_data` and `lez_snapshot` are
-JSON text columns on the job.
+`optimization_jobs` (all), `orders` and `vehicles` (read at submission; orders' status written by completion callback),
+`solutions`, `routes`, `route_stops`, `unassigned_orders`, `pareto_candidates` (written by completion callback),
+LEZ tables (read by compiler). `input_data` and `lez_snapshot` are JSON text columns on `optimization_jobs`.
 
 ## Sources
 
 `GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/controller/{OptimizationJobController,OptimizationCallbackController}.java`,
-`.../service/{OptimizationJobService,OptimizationCallbackService}.java`,
+`.../service/{OptimizationJobService,OptimizationCallbackService,EmailService}.java`,
 `.../service/integration/external_api/EngineApiClientImpl.java`, `.../repository/OptimizationJobRepository.java`,
 `.../dto/request/{RoutePlanningRequest,BulkEditJobRequest,EngineCallbackRequest}.java`,
-`.../dto/response/OptimizationJobDTO.java`, `.../entity/enums/OptimizationJobStatus.java`,
+`.../dto/response/OptimizationJobDTO.java`, `.../entity/OptimizationJob.java`,
+`.../entity/enums/OptimizationJobStatus.java`, `.../util/{PaginationUtils,AppConstant}.java`,
+`.../exception/{GlobalExceptionHandler,ResourceNotFoundException,ResourceConflictException,CallbackRejectedException}.java`,
 `GVRP_Entry_client_v2/src/app/app.routes.ts`, `.../features/jobs/job-history/**`, `.../features/main/jobs/**`,
 `01-requirements/03-business-rules.md`.

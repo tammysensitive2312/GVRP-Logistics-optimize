@@ -1,20 +1,14 @@
 @startuml
+!pragma layout smetana
+!include ../../../_shared/puml-styling.puml
 ' ============================================================
 '  GVRP Engine API - domain model (Class)
 ' ============================================================
-skinparam shadowing false
-skinparam defaultFontName "Segoe UI"
-skinparam classAttributeIconSize 0
-skinparam class {
-  BorderColor #34495E
-  BackgroundColor #ECF0F1
-  ArrowColor #2C3E50
-}
 
 title GVRP Engine — domain model and DTOs (flat, keeps startDepotId/endDepotId)
 
-package "Request (input)" #FBFCFC {
-  class EngineOptimizationRequest {
+package "Request & Limits" {
+  class EngineOptimizationRequest <<DTO>> {
     +Long jobId
     +List<Order> orders
     +List<Vehicle> vehicles
@@ -22,7 +16,16 @@ package "Request (input)" #FBFCFC {
     +List<VehicleType> vehicleTypes
     +OptimizationConfig config
   }
-  class Order {
+  class EngineLimits <<DTO>> {
+    +Integer maxIterations = 20000
+    +Integer maxThreads = 16
+    +Integer maxOrders = 25000
+    +Integer maxVehicles = 5000
+    +Integer maxDepots = 500
+    +Integer maxVehicleTypes = 500
+    +Long maxRuntimeSeconds = 7200
+  }
+  class Order <<DTO>> {
     +Long id
     +String orderCode
     +Double latitude
@@ -33,19 +36,19 @@ package "Request (input)" #FBFCFC {
     +String timeWindowEnd
     +Integer priority
   }
-  class Vehicle {
+  class Vehicle <<DTO>> {
     +Long id
     +Long vehicleTypeId
     +Long startDepotId
     +Long endDepotId
   }
-  class Depot {
+  class Depot <<DTO>> {
     +Long id
     +String name
     +Double latitude
     +Double longitude
   }
-  class VehicleType {
+  class VehicleType <<DTO>> {
     +Long id
     +double capacity
     +double costPerKm
@@ -55,7 +58,7 @@ package "Request (input)" #FBFCFC {
     +Double maxDistance
     +Double maxDuration
   }
-  class OptimizationConfig {
+  class OptimizationConfig <<DTO>> {
     +Double costWeight
     +Double co2Weight
     +Integer maxIterations
@@ -65,15 +68,15 @@ package "Request (input)" #FBFCFC {
   }
 }
 
-package "Context (working)" #FBFCFC {
-  class OptimizationContext {
+package "Context (working)" {
+  class OptimizationContext <<Engine>> {
     +List<Location> allLocations
     +Map<Long,Depot> depotDTOs
     +Map<Long,Order> orderDTOs
     +Map<Long,VehicleType> vehicleTypeDTOs
     +Map<Long,Vehicle> vehicleDTOs
   }
-  class DistanceTimeMatrix {
+  class DistanceTimeMatrix <<Engine>> {
     +CostMatrix costs
     +List<Location> locations
     +distance(i,j)
@@ -81,8 +84,8 @@ package "Context (working)" #FBFCFC {
   }
 }
 
-package "Result (output)" #FBFCFC {
-  class OptimizationResult {
+package "Result (output)" {
+  class OptimizationResult <<DTO>> {
     +Long jobId
     +OptimizationMode mode
     +SolutionCandidate selected
@@ -90,7 +93,7 @@ package "Result (output)" #FBFCFC {
     +List<RouteDetail> routes
     +List<UnassignedOrder> unassignedOrders
   }
-  class SolutionCandidate {
+  class SolutionCandidate <<DTO>> {
     +String presetName
     +VehicleRoutingProblemSolution solution
     +SolutionMetrics metrics
@@ -98,7 +101,7 @@ package "Result (output)" #FBFCFC {
     +double co2Weight
     +dominates(other)
   }
-  class SolutionMetrics {
+  class SolutionMetrics <<DTO>> {
     +double totalCostVnd
     +double totalCo2Kg
     +double totalDistance
@@ -107,7 +110,7 @@ package "Result (output)" #FBFCFC {
     +int ordersServed
     +int ordersUnserved
   }
-  class RouteDetail {
+  class RouteDetail <<DTO>> {
     +String vehicleId
     +double totalDistance
     +double totalTime
@@ -116,7 +119,7 @@ package "Result (output)" #FBFCFC {
     +double loadUtilization
     +List<Stop> stops
   }
-  class Stop {
+  class Stop <<DTO>> {
     +int sequenceNumber
     +String type
     +Long orderId
@@ -124,7 +127,7 @@ package "Result (output)" #FBFCFC {
     +double departureTime
     +double loadAfter
   }
-  class UnassignedOrder {
+  class UnassignedOrder <<DTO>> {
     +Long orderId
     +String orderCode
     +String reason
@@ -140,6 +143,7 @@ EngineOptimizationRequest "1" *-- "many" Vehicle
 EngineOptimizationRequest "1" *-- "many" Depot
 EngineOptimizationRequest "1" *-- "many" VehicleType
 EngineOptimizationRequest "1" *-- "1" OptimizationConfig
+EngineOptimizationRequest ..> EngineLimits : validated against
 Vehicle ..> Depot : startDepotId / endDepotId
 Vehicle ..> VehicleType : vehicleTypeId
 

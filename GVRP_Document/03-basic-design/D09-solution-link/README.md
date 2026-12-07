@@ -23,27 +23,30 @@ configuration; documented by name only).
 
 None of its own. A valid link calls `SolutionStore.loadById(id)`, which reads `GET /api/v1/solutions/{id}`.
 
-## 3. Behaviour
+## 3. Behaviour & cross-branch hygiene (`SEC-011`, `SEC-CLIENT-002`)
 
 | Case | Result |
 |---|---|
 | no `solution` parameter, or not a positive integer, and authenticated | navigate to `/main` |
 | same, anonymous | navigate to `/login` |
-| valid id, anonymous | store `lastUrl = "/?solution=<id>"` in the app state, navigate to `/login`; after login the client returns to that URL (`navigateByUrl`) and the case below applies |
+| valid id, anonymous | store `lastUrl = "/?solution=<id>"` in `StorageService`, navigate to `/login`; after login `SessionResetService.resetBranchState()` clears any previous branch's cached stores (`SEC-011`) and the client navigates to `lastUrl` |
+| explicit logout before another user logs in | `AuthService.logout()` clears `lastUrl` (`SEC-CLIENT-002`) so a later user never inherits another branch's deep link |
 | valid id, authenticated, load succeeds | toast *Solution loaded! Switch between tabs to view it*, navigate to `/main` with the solution active |
-| valid id, authenticated, load fails (foreign branch, unknown id, server error) | error toast with the server message (or *Failed to load solution*), navigate to `/main` |
+| valid id, authenticated, load fails (foreign branch or unknown id → **`404` `0040402`**, or server error) | error toast with the server message (or *Failed to load solution*), navigate to `/main` |
 
-A solution of another branch is refused by the server (BR-090), so the link never shows another branch's
-data; the user only sees an error toast.
+A solution of another branch is refused uniformly by the server with `404` (`ResourceNotFoundException`,
+BR-090), so the link never leaks existence or exposes another branch's data.
 
 ## 4. Data touched
 
-None on the server beyond the D05 read. Client state: `StorageService` app state (`lastUrl`) and
-`SolutionStore`.
+None on the server beyond the D05 read. Client state: `StorageService` (`lastUrl`), `SessionResetService`
+(clears cached branch stores across logins), and `SolutionStore`.
 
 ## Sources
 
 `GVRP_Entry_client_v2/src/app/features/solution-link/solution-link.component.ts`,
-`GVRP_Entry_client_v2/src/app/app.routes.ts`, `GVRP_Entry_client_v2/src/app/features/auth/login/login.component.ts`,
+`GVRP_Entry_client_v2/src/app/app.routes.ts`,
+`GVRP_Entry_client_v2/src/app/features/auth/login/login.component.ts`,
+`GVRP_Entry_client_v2/src/app/core/services/{auth,session-reset,storage}.service.ts`,
 `GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/service/EmailService.java`,
-`_history/decisions/` (deep-link decision migrated from the closed work items).
+`_history/decisions/SEC-CLIENT-002.md`.

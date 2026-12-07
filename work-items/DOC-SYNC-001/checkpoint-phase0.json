@@ -1,0 +1,33 @@
+{
+  "revision": 1,
+  "completed": [
+    "Merged chore/qa-harness-workflow into local master (a4dbae0) and branched docs/standardize-specs",
+    "Cancelled stale DOC-SYSTEM-001 (rev 11) and initialized DOC-SYNC-001 with validated work-item.json",
+    "Migrated 8 completed SEC-* work items into GVRP_Document/_history/decisions/ and _history/work-item-index.md and removed their folders",
+    "Created tools/qa-workflow/doc-integrity-check.mjs + unit tests",
+    "Generated drift-matrix.md and context.md from c52bb17..HEAD diffs and baseline integrity check"
+  ],
+  "remaining": [
+    "Phase 1: standardize 01-requirements/ and 02-system-design/ + re-render Level 1-2 PUML/SVGs",
+    "Phase 2: standardize 03-basic-design/D01..D09 + common/ + re-render Level 3 PUML/SVGs",
+    "Phase 3: standardize 04-test-design/ + rewrite 164 TC titles to Verify... + export --human XLSX",
+    "Phase 4: full integrity gates, gvrp-reviewer audit, README revision update, handoff"
+  ],
+  "read_next": [
+    "work-items/DOC-SYNC-001/drift-matrix.md",
+    "GVRP_Document/01-requirements/04-non-functional.md",
+    "GVRP_Document/02-system-design/03-integration.md",
+    "GVRP_Document/02-system-design/04-security-and-tenancy.md"
+  ],
+  "blockers": [],
+  "decisions": [
+    "6 grill-me decisions locked in work-items/DOC-SYNC-001/request.md"
+  ],
+  "processes": [],
+  "next_action": "Begin Phase 1: standardize 01-requirements/ and 02-system-design/ per drift-matrix.md",
+  "evidence": [
+    "work-items/DOC-SYNC-001/drift-matrix.md",
+    "work-items/DOC-SYNC-001/context.md",
+    "tools/qa-workflow/doc-integrity-check.mjs"
+  ]
+}

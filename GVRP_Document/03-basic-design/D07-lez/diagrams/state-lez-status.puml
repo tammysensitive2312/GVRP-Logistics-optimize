@@ -1,25 +1,26 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../../_shared/puml-flow-theme.puml
 title D07 route LEZ status (LezStatus + derived STALE)
 
 [*] --> UNCHECKED : route persisted without a ruleset\n(job without a snapshot)
-[*] --> COMPLIANT : completion callback certifies\nwith the job's snapshot, no violation
-[*] --> VIOLATION : completion callback certifies\nwith the job's snapshot, violations
+[*] --> COMPLIANT : completion callback certifies\nwith job snapshot, no violation
+[*] --> VIOLATION : completion callback certifies\nwith job snapshot, violations
 
 UNCHECKED --> COMPLIANT : recheck / send guard / saved revision
 UNCHECKED --> VIOLATION : recheck / send guard / saved revision
-COMPLIANT --> VIOLATION : recheck or send guard\nwith the current rules
-VIOLATION --> COMPLIANT : recheck after rules, permits\nor the plan changed
+COMPLIANT --> VIOLATION : recheck or send guard\nwith current rules
+VIOLATION --> COMPLIANT : recheck after rules, permits,\nor plan changed
 
-state STALE #EEEEEE : derived on read, never stored:\nstored lez_ruleset_hash differs from the\nhash of the current compilation
+state STALE #F1F5F9 : derived on read, never stored:\nstored lez_ruleset_hash differs from\nhash of current compilation
 COMPLIANT -[dashed]-> STALE : rules changed since certification
 VIOLATION -[dashed]-> STALE : rules changed since certification
 STALE -[dashed]-> COMPLIANT : POST /compliance/recheck
 STALE -[dashed]-> VIOLATION : POST /compliance/recheck
 
-note bottom
-  A route carries lez_status, lez_checked_at, lez_ruleset_hash and
-  lez_violations (JSON). A 422 from the send guard still commits the
-  VIOLATION verdict (noRollbackFor).
+note as N_LEZ
+  A route persists lez_status, lez_checked_at, lez_ruleset_hash,
+  and lez_violations (JSON). A 422 refusal from the send guard
+  still commits the VIOLATION verdict (noRollbackFor).
 end note
 @enduml

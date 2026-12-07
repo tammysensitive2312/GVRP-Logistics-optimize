@@ -1,29 +1,17 @@
 @startuml
-' ============================================
-' VRP-003: Engine failure callback flow (reverse-engineered from source)
-' Engine: OptimizationService.java (optimizeAsync catch), CallbackService.java (sendFailureCallback)
-' Entry:  OptimizationCallbackController.java (onOptimizationFailed),
-'         OptimizationCallbackService.java (handleFailure)
-' Date: 2026-10-06 | Tool: PlantUML (skill architecture-diagrams)
-' ============================================
-
-title D04 S-4 Failure callback: the engine fails, Entry marks the job FAILED
+!include ../../../_shared/puml-flow-theme.puml
+title D04 S-4 Failure callback: Engine fails, Entry marks the job FAILED
 
 actor "Scheduler\n(@Async thread)" as Worker
 
-box "Engine API" #LightGoldenRodYellow
-    participant "Optimization\nService" as OptSvc
-    participant "Job\nRegistry" as JR
-    participant "Callback\nService" as CBS
-end box
-
-box "Entry API" #LightYellow
-    participant "OptCallback\nController" as CC
-    participant "OptCallback\nService" as CBC
-    participant "Job\nRepository" as JRE
-    participant "Email\nService" as ES
-end box
-
+participant "Optimization\nService" as OptSvc
+participant "Job\nRegistry" as JR
+participant "Callback\nService" as CBS
+participant "ApiKeyAuth\n(ENGINE_SERVICE)" as Auth
+participant "OptCallback\nController" as CC
+participant "OptCallback\nService" as CBC
+participant "Job\nRepository" as JRE
+participant "Email\nService" as ES
 database "Entry\nDatabase" as DB
 
 autonumber
@@ -42,14 +30,8 @@ deactivate JR
 
 OptSvc -> CBS: sendFailureCallback(jobId, e.getMessage())
 activate CBS
-CBS -> CBS: build payload\n{job_id, external_job_id: "engine-"+jobId,\n error_message}
-note right of CBS
-  Headers: X-API-Key + JSON.
-  Unlike sendCompletionCallback,
-  NO ResultSpool.store() here
-  (see CallbackService.java).
-end note
-CBS -> CC: POST /solutions/callbacks/failed\n{job_id, error_message}
+CBS -> Auth: POST /api/v1/solutions/callbacks/failed\n(X-API-Key, {job_id, external_job_id, error_message})
+Auth -> CC: ROLE_ENGINE_SERVICE granted (SEC-012)
 activate CC
 
 == Phase 3: Entry handles failure ==
@@ -61,52 +43,36 @@ activate JRE
 JRE -> DB: SELECT optimization_jobs
 DB --> JRE: job / null
 JRE --> CBC: Optional<Job>
+deactivate JRE
 
 alt job not found
-    CBC --> CC: throw DataInvalidException\n(RESOURCE_NOT_FOUND)
-    CC --> CBS: 4xx/5xx (callback lost,\nengine only logs it)
+  CBC --> CC: throw ResourceNotFoundException (404 0040402)
+  CC --> CBS: 404 (callback lost; failure path has no spool)
 else job found
-    CBC -> CBC: check status == PROCESSING?
-    alt status != PROCESSING (already COMPLETED/FAILED/CANCELLED)
-        CBC --> CC: ignore, return 200 OK
-        CC --> CBS: 200 OK
-    else status == PROCESSING
-        CBC -> JRE: save(job: FAILED,\ncompletedAt=now, errorMessage)
-        activate JRE
-        JRE -> DB: UPDATE optimization_jobs
-        DB --> JRE: ok
-        deactivate JRE
-
-        opt failure email (best-effort)
-            CBC -> ES: sendOptimizationFailureEmail(userId, jobId, error)
-            activate ES
-            ES --> CBC: sent / exception swallowed\n(log warn only)
-            deactivate ES
-        end
-
-        CBC --> CC: done
-        CC --> CBS: 200 OK
+  alt status != PROCESSING (COMPLETED / FAILED / CANCELLED / PENDING)
+    CBC --> CC: ignore, return 200 OK
+    CC --> CBS: 200 OK
+  else status == PROCESSING
+    CBC -> JRE: save(job: FAILED, completedAt=now, errorMessage)
+    JRE -> DB: UPDATE optimization_jobs
+    opt failure email (direct best-effort call)
+      CBC -> ES: sendOptimizationFailureEmail(userId, jobId, error)
+      ES --> CBC: sent or exception logged/swallowed
     end
+    CBC --> CC: done
+    CC --> CBS: 200 OK
+  end
 end
 deactivate CBC
 deactivate CC
 
-alt POST itself fails (5xx / timeout / refused)
-    CBS -> CBS: log error only\n(no spool, no retry)
-    note right of CBS
-      Contrast: completion callback IS
-      spooled + retried by
-      CallbackRetryScheduler (backoff
-      2^attempts min, max 20 attempts);
-      failure callback is NOT.
-      If this POST fails, Entry never
-      learns the failure.
-    end note
-else 200 OK
-    CBS --> OptSvc: failure reported
-end
+note right of CBS
+  Only completion callbacks use ResultSpool + CallbackRetryScheduler.
+  Failure & cancellation callbacks are fire-and-forget.
+  Cancellation callbacks mark CANCELLED but send no e-mail.
+end note
+
 deactivate CBS
 OptSvc --> Worker: failedFuture(e)
 deactivate OptSvc
-
 @enduml

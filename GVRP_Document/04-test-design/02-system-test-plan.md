@@ -1,22 +1,22 @@
 # System Test Plan
 
 * **Document ID**: `STP-GVRP-01`
-* **Baseline**: `master @ cebf7f3` (post PR #43–#48: `SEC-017..019`, `R-1..R-6`, `E-1..E-7`, `Q-1..Q-6`)
-* **Date**: `2026-11-23`
+* **Baseline**: `master @ a4dbae0` (post PR #43–#51: `SEC-017..019`, `R-1..R-6`, `E-1..E-7`, `Q-1..Q-6`, unified Engine error envelope PR #50, `EngineLimits` / `25k` ceilings PR #51, and `tools/system-test/` local harness)
+* **Date**: `2026-12-03`
 * **Sources of truth**: [system-test-cases.csv](system-test-cases.csv) (`ST-*` system cases) and [test-cases.csv](test-cases.csv) (`TC-*` unit/web/client/manual cases), linked to [02-use-case-catalogue.md](../01-requirements/02-use-case-catalogue.md).
 
 ---
 
 ## 1. Purpose and Scope
 
-This document defines the end-to-end **System Test Plan** for the **GVRP Logistics Optimize** platform as an integrated local deployment. While existing `UNIT`, `WEB`, and `CLIENT` test suites verify isolated components with Mockito or `HttpTestingController` stubs, there is currently no automated end-to-end suite, cross-service contract test, or live-browser verification suite covering the running stack (`01-test-strategy.md`).
+This document defines the end-to-end **System Test Plan** for the **GVRP Logistics Optimize** platform as an integrated local deployment. While existing `UNIT`, `WEB`, and `CLIENT` test suites verify isolated components with Mockito or `HttpTestingController` stubs, full-stack contract, multi-tenant, resilience, and browser flows are executed through the local harness in `tools/system-test/` (Docker test DB `:3307`, Postman/Newman API collection, Node concurrency race runner, and 6 Playwright browser specs implementing `49/54` `ST-*` cases — `18` Playwright, `30` Postman, `2` race runner, `1` overlap `ST-SEC-009` — with `5` manual/targeted: `ST-E2E-004`, `ST-RES-001`, `ST-RES-003`, `ST-RES-004`, `ST-LIM-008`; note `coverage-audit.mjs` reports `44/54` because its strict `\b` regex excludes 5 letter-suffixed Postman variants `ST-LIM-001a..c`, `002a..b`, `003a..c`, `005a..b`, `010a..c`). Note that Postman collection assertions written before PR #50/#51 (`generate-postman-collection.mjs` for Engine `REJECTED`/`UNAUTHORIZED` bodies and `10k` order page ceiling) require a dedicated `tools/system-test/` follow-up outside `DOC-SYNC-001`.
 
 ### 1.1 In-Scope Components
 | Component | Runtime Role | Default Port / Target | Notes |
 |---|---|---|---|
 | `GVRP_Entry_API` | REST gateway, auth/JWT, RBAC, tenancy, persistence, job orchestration, LEZ governance | `:8080` (`/api/v1/**`) | 17 REST controllers; Spring Boot + Spring Security |
 | `GVRP_Engine_API` | GraphHopper + jsprit VRP solver, Pareto analysis, route evaluation, leg routing, result spool | `:8081` (`/api/v1/optimization/**`) | `ServiceKeyFilter` (`X-Engine-Key`) + `CallbackService` (`X-API-Key`) |
-| MySQL 8 | Relational persistence + JTS spatial columns + sequence tables | `:3306` (`gvrp_test_db` primary / `gvrp_db` fallback) | `ddl-auto=validate`; 19 JPA tables + 3 `*_sequence` tables |
+| MySQL 8 | Relational persistence + JTS spatial columns + sequence tables | `:3307` (`gvrp_test_db` Docker harness) / `:3306` (`gvrp_db`) | `spring.jpa.hibernate.ddl-auto=update`; 19 JPA tables + 3 `*_sequence` tables |
 | `GVRP_Entry_client_v2` | Angular v2 planner/admin/driver web client | `:4200` (proxies `/api` → `:8080`) | Production UI under test |
 
 ### 1.2 Out-of-Scope
@@ -32,50 +32,60 @@ This document defines the end-to-end **System Test Plan** for the **GVRP Logisti
 ### 2.1 Trust, Auth, and Transport Boundaries
 1. **Browser → `GVRP_Entry_API`**:
    * `POST /api/v1/auth/login` issues a 24-hour JWT (`spring.gvrp.jwt.expiration-ms=86400000`).
-   * `JwtAuthenticationFilter` validates claims once per request (`R-5`), reloads the user, enforces `isEnabled()`, `isAccountNonLocked()`, `userId`, `branchId`, and `role` (`R-4`/`R-6`), and scopes tenant queries strictly to the reloaded principal's `branchId`.
+   * `JwtAuthenticationFilter` parses claims once per request (`R-5`), reloads the user, enforces `isEnabled()`, `isAccountNonLocked()`, `userId`, `branchId`, and `role` (`R-4`/`R-6`), and scopes tenant queries strictly to the reloaded principal's `branchId`.
    * Role URL chain (`SecurityConfig`): `permitAll` on `/api/v1/auth/**` (with `/register` disabled `403`), `ENGINE_SERVICE` on `/api/v1/solutions/callbacks/**`, `DRIVER` on `/api/v1/driver/**`, and `PLANNER` on all other `/api/v1/**` routes (`CUSTOMER` is refused everywhere).
 2. **`GVRP_Entry_API` → `GVRP_Engine_API`**:
    * `EngineApiClientImpl` sends `X-Engine-Key` (`${engine.inbound-key}`) over a shared `RestTemplate` (`connectTimeout=1m`, `readTimeout=3m`; `spring.optimization.engine.timeout` is currently not wired into `RestTemplateConfig`).
-   * `POST /optimization` and `PUT /jobs` (cancel) execute Engine HTTP calls after DB commit via `TransactionSynchronization.afterCommit()` (`R-3`). `GET /progress` runs non-transactionally after `existsByIdAndBranchId`.
-   * `ServiceKeyFilter` blocks every Engine endpoint except exact `GET /api/v1/optimization/health` with `401 {"status":"UNAUTHORIZED"}`.
+   * `POST /api/v1/optimization` (from Entry `POST /jobs/plan`) and `PUT /api/v1/jobs` (cancel) execute Engine HTTP calls after DB commit via `TransactionSynchronization.afterCommit()` (`R-3`). `GET /progress` runs non-transactionally after `existsByIdAndBranchId`.
+   * `ServiceKeyFilter` blocks every Engine endpoint except exact `GET /api/v1/optimization/health` with **`401 {"errors":[{"code":"0040102","message":"Unauthorized."}]}`** (PR `#50`).
 3. **`GVRP_Engine_API` → `GVRP_Entry_API` Callbacks**:
    * `CallbackService` sends `X-API-Key` (`${entry.api-key}`) with `connectTimeout=5s`, `readTimeout=300s`.
-   * Completion payloads are written to `.data/results/pending/` before HTTP POST: `2xx` moves to `sent/`, `4xx` moves immediately to `poison/`, and `5xx`/timeout stays in `pending/` for `CallbackRetryScheduler` (exponential backoff up to 20 attempts). Failure and cancel callbacks are sent once without spooling.
-4. **Error Envelope Convention (`docs/engineering/EXCEPTION_CONVENTIONS.md`)**:
-   * Entry errors return `{ "errors": [ ErrorDetail... ] }` (except `406` empty body and wrong-`X-API-Key` direct filter JSON).
+   * Completion payloads are written to `.data/results/pending/` before HTTP POST: `2xx` moves to `sent/`, `4xx` moves immediately to `poison/`, and `5xx`/timeout stays in `pending/` for `CallbackRetryScheduler` (120 s sweep, `min(60, 2^attempts)` min backoff, up to 20 attempts). Failure and cancel callbacks are sent once without spooling.
+4. **Unified Error Envelope Convention (`PR #50`, `docs/engineering/EXCEPTION_CONVENTIONS.md`)**:
+   * **Both** Entry API and Engine API emit `{"errors":[{"code":..., "message":..., "field"?:..., "resource"?:...}]}`. The only exceptions are Entry `406` (empty body) and present-but-invalid `X-API-Key` in `ApiKeyAuthenticationFilter` (`{"error": "Unauthorized", "message": "Invalid API key"}`).
    * Not-found & cross-branch ID lookups return neutral `404 0040402`; domain/state/plate conflicts return `409 0040901`; pagination/limit violations return `400 0040002` (`UNSUPPORTED_VALUE`).
 
-### 2.2 Verified Risks and Doc-vs-Code Discrepancies (Test Watchlist)
-The following facts were verified against `master @ cebf7f3` during test-plan design and directly shape `ST-*` cases:
+### 2.2 Open GitHub Defects (`#52`–`#61`) and Architectural Watchlist
+Verified against `master @ a4dbae0`:
 
-| ID / Area | Observed Behavior / Risk | Relevant `ST-*` Case(s) |
+#### Open GitHub Issues Discovered During System Testing
+| Issue | Severity / Area | Verified Defect / Tracking Item | Linked Case(s) |
+|---|---|---|---|
+| `#52` | `[P1]` Concurrency | Concurrent `POST /api/v1/routes/{id}/send` inserts duplicate `CURRENT` rows in `route_sends` under live DB contention | `ST-RES-007`, `TC-D06-007` |
+| `#53` | `[P1]` Client HTTP | `errorInterceptor` resets retry counter on `HttpEventType.Sent`, causing an infinite `5xx` polling/retry loop on `GET` requests | `ST-RES-002`, `D01` |
+| `#54` | `[P1]` Client Dispatch | `SendRouteDialog` sends the current solution's `routeId` paired with a newly selected revision `solution_id`, failing with `404` | `ST-E2E-007`, `D06` |
+| `#55` | `[P1]` Client Pareto | `pareto-view.component.ts` reads `error.error?.errors?.[0]` instead of the `{ message, status, originalError }` wrapper from `errorInterceptor`, degrading `404` recovery UX | `ST-RES-012` |
+| `#56` | `[P2]` Job State Race | `EngineApiClientImpl.updateJobStatus` can overwrite a `CANCELLED` job back to `PROCESSING` on a concurrent cancel/dispatch race | `ST-E2E-012`, `TC-D04-011` |
+| `#57` | `[P2]` Order Uniqueness | Single `POST /api/v1/orders` with duplicate `(branch_id, order_code)` throws unhandled `DataIntegrityViolationException` (`500 0050001` instead of `409`) | `ST-LIM-010`, `TC-D03-008` |
+| `#58` | `[P2]` Setup Wizard | `/setup/vehicle-types` allows submitting blank `emission_factor`, sending `vehicle_features: { emissionFactor: null }` and triggering backend `400 0040001` | `ST-E2E-001`, `ST-RES-014` |
+| `#59` | `[P2]` JSON Import | JSON order import (`JsonFileParser` / `OrderImportService`) requires `camelCase` keys and exposes `raw_data` in `ImportError` rows | `ST-E2E-003` |
+| `#60` | `[P3]` UI Polish | Minor frontend/UI defects across `/main`, `/setup/depot`, `/jobs`, `/admin/depots`, and logout | `ST-E2E-001`, `ST-E2E-013`, `ST-E2E-015` |
+| `#61` | `[UX/A11y]` Route Edit | Manual route editing UX improvements in `RouteViewComponent` (i18n, empty-route guard, keyboard reorder) | `ST-E2E-007`, `D05` |
+
+#### Architectural Watchlist
+| Area | Observed Behavior / Risk | Relevant Case(s) |
 |---|---|---|
-| `pareto-view.component.ts:490` vs `errorInterceptor` | `errorInterceptor` replaces `HttpErrorResponse` with `{ message, status, originalError }`, whereas `pareto-view` reads `error.error?.errors?.[0]`. Unit tests stub `apiService` directly, hiding the wrapper. At runtime, `404 0040402` may fall through to `'Could not apply the plan.'` instead of `'Plan not found'` + reload. | `ST-RES-012` |
-| `OrderService.createOrder` duplicate `order_code` vs Import | `POST /api/v1/orders` does not translate `uk_branch_order_code` `DataIntegrityViolationException`, still surfacing `500 0050001` (tracked in `TC-D03-008`). By contrast, `OrderImportService` checks existing branch codes and increments `skipped_count=1` (`errors=[]`) when `overwriteExisting=false`, or reports per-row `errors[]` (`field="Database"`) when two rows in the same file duplicate a new code. | `ST-LIM-010`, `ST-E2E-014` |
-| Client-vs-Server optional `emissionFactor` trap | `/setup/vehicle-types` and `/admin/vehicle-types` leave `emissionFactor` optional in the UI form, but when left blank they still send `vehicle_features: { skills: [] }` with `emissionFactor = null`, which violates `@NotNull` on `VehicleFeaturesDTO.emissionFactor` (`400 0040001`, `field: features.emissionFactor`). | `ST-E2E-001`, `ST-RES-014` |
-| Unhandled DB unique constraints in Master Data | `VehicleTypeService` `(branch_id, type_name)` and `FleetService.createFleet` `(branch_id, fleet_name)` / duplicate license plates inside `POST /api/v1/fleets` lack `DataIntegrityViolationException` translation and surface `500 0050001` (`D02-master-data/README.md:106`). | `D02` watchlist |
-| `DriverViewComponent.logout()` unmapped `/auth/logout` | Unlike `NavbarComponent.onLogout()` (local clear), `DriverViewComponent.logout()` calls `AuthService.logout()` → `POST /api/v1/auth/logout`, which hits `404 0040402` (`NoResourceFoundException`) before clearing the session in `catchError`. | `ST-E2E-015` |
-| `BR-025` / `04-non-functional.md` vs Import code | Requirements docs still mention `.xlsx` import support, whereas Entry `OrderImportService` and Client `ImportOrdersDialog` enforce CSV/JSON/pipe-text only and reject `.xlsx` with `400 0040002`. | `ST-E2E-003`, `ST-LIM-004` |
-| Stale design docs (`D08-engine/README.md`, `03-integration.md`) | Older design notes still state Engine has no auth layer and Pareto uses dense matrices; code enforces `X-Engine-Key` (`SEC-ENGINE-001`) and applies cluster-first sparse matrices to Pareto jobs ≥ 1000 orders too. | `ST-SEC-014` |
-| Dead UI action `DELETE /vehicle-types/{id}` | Admin vehicle-types Delete button invokes an unimplemented endpoint and receives `405 0040501` (`TC-D02-007`, `ST-RES-010`). | `ST-RES-010` |
-| Missing Entry-side `@Size(max)` bounds | `RoutePlanningRequest`, `BulkUpdateOrderStatusRequest`, `BulkEditJobRequest`, and `CustomizeRoutesRequest` do not bound list sizes at Entry MVC layer (Engine enforces `EngineLimits`). | `ST-LIM-006`, `ST-LIM-007` |
-| Multipart servlet default vs `FileValidationUtils` | `spring.servlet.multipart.max-file-size` is commented out in Entry `application.properties`, meaning servlet defaults (1 MB / 10 MB) may trigger before `FileValidationUtils.MAX_FILE_SIZE` (10 MB) unless configured locally. | `ST-LIM-004` |
-| Select All > 10,000 orders | `OrdersSectionComponent` requests `size = totalElements`; if a branch filter matches > 10,000 orders (`AppConstant.MAX_ORDER_PAGE_SIZE`), Entry enforces `400 0040002`. | `ST-LIM-002` |
-| Open security checklist items (`SEC-001`, `SEC-005`) | Local dev stack may still run MySQL `root` (`rotate-db-app-user.ps1`) and Spring Security `DEBUG` logging (`application.properties`); `SECURITY_CHECKLIST.md` Gate B items must be cleared before deployment. | Pre-release gate |
+| Unhandled DB unique constraints in Master Data | `VehicleTypeService` `(branch_id, type_name)` and `FleetService.createFleet` `(branch_id, fleet_name)` / duplicate license plates inside `POST /api/v1/fleets` lack `DataIntegrityViolationException` translation and surface `500 0050001` | `D02` watchlist |
+| `DriverViewComponent.logout()` unmapped `/auth/logout` | Calls `AuthService.logout()` → `POST /api/v1/auth/logout`, hitting `404 0040402` (`NoResourceFoundException`) before clearing session + `lastUrl` in `catchError` | `ST-E2E-015` |
+| Dead UI action `DELETE /vehicle-types/{id}` | Admin vehicle-types Delete button invokes an unmapped verb on an existing route and receives `405 0040501` | `TC-D02-007`, `ST-RES-010` |
+| Missing Entry-side `@Size(max)` bounds | `RoutePlanningRequest`, `BulkUpdateOrderStatusRequest`, `BulkEditJobRequest`, and `CustomizeRoutesRequest` do not bound list sizes at Entry MVC layer (Engine enforces `EngineLimits`) | `ST-LIM-006`, `ST-LIM-007` |
+| Multipart servlet default vs `FileValidationUtils` | `spring.servlet.multipart.max-file-size` is commented out in Entry `application.properties`, meaning servlet defaults may trigger before `FileValidationUtils.MAX_FILE_SIZE` (`10 MB`) unless configured locally | `ST-LIM-004` |
+| Select All > `25,000` orders | `OrdersSectionComponent` requests `size = totalElements`; if filtered count exceeds `AppConstant.MAX_ORDER_PAGE_SIZE` (`25 000`), Entry enforces `400 0040002` | `ST-LIM-002` |
+| Postman assertion drift (`tools/system-test/`) | `generate-postman-collection.mjs` still asserts the pre-PR-#51 `10 000` / `10 001` order page ceiling on `ST-LIM-002` and legacy pre-PR-#50 Engine `{status: "REJECTED"}` / `"UNAUTHORIZED"` bodies on `ST-LIM-006`, `ST-LIM-007`, and `ST-SEC-014`; update tracked separately from `DOC-SYNC-001` | `ST-LIM-002`, `ST-LIM-006`, `ST-LIM-007`, `ST-SEC-014` |
+| Open security checklist Gate B items (`SEC-001`, `SEC-005`) | Local dev stack may run MySQL `root` (`rotate-db-app-user.ps1`) and Spring Security `DEBUG` logging (`application.properties`); Gate B items must clear before deployment | Pre-release gate |
 
 ---
 
 ## 3. Test Environment, Database Isolation, and Seed Fixture
 
 ### 3.1 Database Strategy (`AGENTS.md` §15, `L-2026-012`)
-1. **Primary (Recommended): Isolated `gvrp_test_db` schema**
-   * Provision a separate schema (`gvrp_test_db`) in the local Docker MySQL instance initialized strictly from tracked DDL scripts (`init.sql`, `v2.0.sql`, and `migrations/*.sql`).
-   * Because Entry runs `spring.jpa.hibernate.ddl-auto=validate` and uses allocation-50 sequence tables (`route_sequence`, `route_stop_sequence`, `unassigned_order_sequence`), manual seed SQL must never leave `next_val` behind inserted IDs.
+1. **Primary (Recommended): Isolated `gvrp_test_db` schema (Docker `:3307`)**
+   * Provisioned by `tools/system-test/db/setup-test-db.ps1` using cloned DDL (`--no-data`) or `init.sql` + `v2.0.sql` + `migrations/*.sql`, then seeded by `seed-system-test.sql`.
+   * Entry runs `spring.jpa.hibernate.ddl-auto=update` and uses allocation-50 sequence tables (`route_sequence`, `route_stop_sequence`, `unassigned_order_sequence`); manual seed SQL must never leave `next_val` behind inserted IDs.
    * System-test runs point `GVRP_Entry_API` at `gvrp_test_db` via gitignored `application-local.properties` or environment variables (never tracked files).
-2. **Fallback: Shared `gvrp_db` with `ST-` Isolation Prefix and Cleanup Ledger**
+2. **Fallback: Shared `gvrp_db` (`:3306`) with `ST-` Isolation Prefix and Cleanup Ledger**
    * When an isolated schema cannot be mounted, tests run against `gvrp_db` creating **only** fresh entities prefixed with `ST-` (e.g., `ST-BRANCH-A`, `ST-ORD-001`, `ST-29A-1001`).
-   * **Mandatory `L-2026-012` Rule**: Every test execution writes a row-creation ledger recording primary keys/IDs created across `branches`, `users`, `depots`, `vehicle_types`, `fleets`, `vehicles`, `orders`, `optimization_jobs`, `solutions`, `routes`, `route_sends`, and `branch_zones`, and deletes or cleans them up (accounting for FK/revision order) after run verification.
-   * Never copy or export production or pre-existing non-test customer rows into test reports (`AGENTS.md` §15).
+   * **Mandatory `L-2026-012` Rule**: Every test execution writes a row-creation ledger recording primary keys/IDs created and cleans them up after verification.
 
 ### 3.2 Fictional Seed Fixture (Required by `SEC-*`, `E2E-*`, `RES-*`, `LIM-*`)
 All seed data uses strictly fictional values and non-secret placeholder passwords (`<test-password>` supplied only via runtime env/local config; never committed to git or artifacts per `L-2026-017` / `L-2026-019`):
@@ -103,11 +113,11 @@ All seed data uses strictly fictional values and non-secret placeholder password
 System test cases (`ST-*`) are partitioned into two execution modes documented in `system-test-cases.csv`:
 
 1. **Layer A — `API_AUTO_TARGET` (37 cases)**:
+   * Executed via `tools/system-test/postman/GVRP-System-Test.postman_collection.json` (Newman/Postman) and `tools/system-test/scripts/run-concurrency-races.mjs`.
    * Covers authentication (`ST-SEC-001..003`), full RBAC & cross-branch isolation (`ST-SEC-005..014`), callback spool/poisoning & state machine (`ST-RES-003..004, 013`), concurrency caps & races (`ST-RES-005, 007, 008`), error envelopes & domain validation matrix (`ST-RES-009..011, 014`), LEZ dispatch gating (`ST-E2E-009..010`), geocoding (`ST-E2E-004`), and all boundary/resource limits (`ST-LIM-001..010`).
-   * Designed with deterministic HTTP inputs, exact status/error-code assertions (`004xxxx`), and explicit `expected_db_state` queries so they can be automated cleanly into an HTTP integration runner (REST Assured / JUnit / Node/Python HTTP harness) without brittle UI selectors.
 2. **Layer B — `BROWSER_E2E` (17 cases)**:
-   * Covers critical user journeys through `GVRP_Entry_client_v2` on `:4200`: onboarding wizard (`ST-E2E-001`), full Dispatch-to-Driver journey (`ST-E2E-002`), CSV/JSON/pipe-text import + flags + edit + Select All (`ST-E2E-003, 014`), bulk status dialog (`ST-E2E-005`), Pareto chart & apply (`ST-E2E-006`, `ST-RES-012`), manual customization & stale revision conflict (`ST-E2E-007`, `ST-RES-006`), LEZ admin + template preview + toggle/acknowledge/delete + compliance UI (`ST-E2E-008, 016`), admin master data & vehicle permits CRUD (`ST-E2E-013`), `NORMAL` `BackgroundJobDialog` → `/jobs` View Solution → `ExpandedViewDialog` → Logout (`ST-E2E-015`), deep-link returnUrl (`ST-E2E-011`), job monitor & cancel (`ST-E2E-012`, `ST-RES-002`), and 401/branch-switch `SessionResetService` (`ST-SEC-004`).
-   * Executable either manually via browser runbook or automated via Playwright / browser subagent.
+   * Executed via Playwright specs (`tools/system-test/playwright/tests/01..06*.spec.ts`) or manual runbook against `GVRP_Entry_client_v2` on `:4200`.
+   * Covers onboarding wizard (`ST-E2E-001`), full Dispatch-to-Driver journey (`ST-E2E-002`), CSV/JSON/pipe-text import + flags + edit + Select All (`ST-E2E-003, 014`), bulk status dialog (`ST-E2E-005`), Pareto chart & apply (`ST-E2E-006`, `ST-RES-012`), manual customization & stale revision conflict (`ST-E2E-007`, `ST-RES-006`), LEZ admin + compliance UI (`ST-E2E-008, 016`), admin master data & permits (`ST-E2E-013`), `NORMAL` job → View Solution → `ExpandedViewDialog` → Logout (`ST-E2E-015`), deep-link (`ST-E2E-011`), job monitor & cancel (`ST-E2E-012`, `ST-RES-002`), and 401/branch-switch `SessionResetService` (`ST-SEC-004`).
 
 ---
 
@@ -117,11 +127,11 @@ All **54 test cases** in [system-test-cases.csv](system-test-cases.csv) cover ev
 
 | Pillar Code | Focus Area | Total | `API_AUTO_TARGET` | `BROWSER_E2E` | Priority (`H / M / L`) | Key Risks Targeted |
 |---|---|---:|---:|---:|---|---|
-| `E2E` | End-to-end business workflows (`D01`–`D09`) | 16 | 3 | 13 | `12 / 4 / 0` | Setup wizard, full dispatch, admin master data & permits, order edit & import flags, `FAST` & `NORMAL` job flows, Pareto, customization, LEZ lifecycle & gate, re-dispatch supersession, deep link, cancel, logout |
-| `SEC` | Security, RBAC, JWT & multi-tenant isolation | 14 | 13 | 1 | `13 / 1 / 0` | Branch oracle neutrality (`404 0040402`), premature route lock (`SEC-018`), `SEC-017` order/vehicle leak, callback `X-API-Key` & `requireSameBranch` (`SEC-012/013`), Engine `X-Engine-Key` (`SEC-ENGINE-001`), JWT revocation (`R-4..R-6`) |
-| `RES` | Resilience, concurrency & unified error contract | 14 | 11 | 3 | `9 / 5 / 0` | Engine outages (`204`/`502`), outbox `pending/sent/poison` spool, callback state machine & `0040902`, `PENDING+PROCESSING` cap `3` (`R-1`), `409` revision/send/plate races, transaction rollback (`R-3`), `SEC-019` Jackson/406/null-element sanitization, domain validation & `emissionFactor` trap, `pareto-view` `errorInterceptor` probe |
-| `LIM` | Boundaries, pagination/limit & resource ceilings | 10 | 10 | 0 | `5 / 5 / 0` | `UNSUPPORTED_VALUE` `0040002` bounds (`vehicles 1000`, `orders 10000`, `jobs 200`), import `10MB / 10k / 5k` caps, LEZ `5000 / 50 / 48 / 200` caps, Engine `400/413` ceilings, `SolverDeadline`, PII redaction, duplicate `order_code` defect |
-| **Total** | | **54** | **37** | **17** | **`39 / 15 / 0`** | Covers all 48 use cases (`UC-D01-01`..`UC-D09-01`) and all 59 Entry + 8 Engine endpoints |
+| `E2E` | End-to-end business workflows (`D01`–`D09`) | 16 | 3 | 13 | `12 / 4 / 0` | Setup wizard, full dispatch, admin master data & permits, order edit & import flags, `FAST` & `NORMAL` job flows, Pareto, customization, LEZ lifecycle & gate, re-dispatch supersession, deep link, cancel, logout (`#54`, `#56`, `#58`, `#59`, `#60`, `#61`) |
+| `SEC` | Security, RBAC, JWT & multi-tenant isolation | 14 | 13 | 1 | `13 / 1 / 0` | Branch oracle neutrality (`404 0040402`), premature route lock (`SEC-018`), `SEC-017` order/vehicle leak, callback `X-API-Key` & `requireSameBranch` (`SEC-012/013`), Engine `X-Engine-Key` (`SEC-ENGINE-001`, unified `0040102`), JWT revocation (`R-4..R-6`) |
+| `RES` | Resilience, concurrency & unified error contract | 14 | 11 | 3 | `9 / 5 / 0` | Engine outages (`204`/`502`), outbox `pending/sent/poison` spool, callback state machine & `0040902`, `PENDING+PROCESSING` cap `3` (`R-1`), `409` revision/send/plate races (`#52`), transaction rollback (`R-3`), `SEC-019` sanitization, `emissionFactor` trap, `errorInterceptor` / `pareto-view` probes (`#53`, `#55`) |
+| `LIM` | Boundaries, pagination/limit & resource ceilings | 10 | 10 | 0 | `5 / 5 / 0` | `UNSUPPORTED_VALUE` `0040002` bounds (`vehicles 1000`, `orders 25000`, `jobs 200`), import `10MB / 25k / 5k` caps, LEZ `5000 / 50 / 48 / 200` caps, Engine `400/413` unified envelope ceilings, `SolverDeadline` (`gvrp.limits.max-runtime-seconds`), PII redaction, duplicate `order_code` defect (`#57`) |
+| **Total** | | **54** | **37** | **17** | **`39 / 15 / 0`** | Covers all 48 use cases (`UC-D01-01`..`UC-D09-01`) and all Entry + Engine endpoints |
 
 ---
 
@@ -142,12 +152,12 @@ All **54 test cases** in [system-test-cases.csv](system-test-cases.csv) cover ev
    ```powershell
    npm run build && npx ng test --watch=false --browsers=ChromeHeadless
    ```
-6. **Local Stack Healthy**: MySQL schema ready (`gvrp_test_db` or `gvrp_db` + `L-2026-012` ledger), Entry `:8080`, Engine `:8081` (`GET /api/v1/optimization/health` → `200 UP`), Client v2 `:4200`.
+6. **Local Stack Healthy**: MySQL schema ready (`gvrp_test_db` on `:3307` via `tools/system-test/db/setup-test-db.ps1` or `gvrp_db` + `L-2026-012` ledger), Entry `:8080`, Engine `:8081` (`GET /api/v1/optimization/health` → `200 UP`), Client v2 `:4200`.
 
 ### 6.2 Exit Criteria
 * **Zero** open `P0` / Critical defects and **zero** unresolved tenant-isolation (`ST-SEC-006..013`) or authentication-bypass (`ST-SEC-001..005, 014`) failures.
 * **100%** of `H`-priority `ST-*` cases executed and `PASS` (or explicitly documented with environment `BLOCKED` reason or user-approved waiver).
-* Known tracked defects encountered during execution (e.g., `TC-D03-008` / `ST-LIM-010` duplicate `order_code` `500`, `TC-D02-007` dead Delete `405`, or any defect confirmed by `ST-RES-012`) logged with HTTP/DB/UI evidence rather than hidden or worked around.
+* Known tracked defects encountered during execution (`#52`–`#61`) logged with HTTP/DB/UI evidence rather than hidden or worked around.
 * Test database cleaned per `L-2026-012` ledger; no credentials or customer PII written to tracked artifacts (`AGENTS.md` §15, `L-2026-017`).
 
 ### 6.3 Test Integrity & Epistemic Reporting Rules (`AGENTS.md` §5, §10, §14)
@@ -159,15 +169,16 @@ All **54 test cases** in [system-test-cases.csv](system-test-cases.csv) cover ev
 
 ## 7. Catalogue Validation and Workbook Generation
 
-Use `GVRP_Document/04-test-design/tools/build_test_cases.py` from the repository root:
+Use `GVRP_Document/04-test-design/tools/build_test_cases.py` from the repository root (outputs are gitignored):
 
 ```powershell
-# Validate both test-cases.csv and system-test-cases.csv (no openpyxl required)
+# Validate both test-cases.csv and system-test-cases.csv (no external dependencies)
 py GVRP_Document/04-test-design/tools/build_test_cases.py --validate-only
 
-# Generate GVRP_Test_Cases.xlsx (requires openpyxl in local Python environment)
-py GVRP_Document/04-test-design/tools/build_test_cases.py
+# Official 2-sheet human-readable deliverable (API Test + System Test) + exports/*.csv
+py GVRP_Document/04-test-design/tools/build_test_cases.py --human
 
-# Generate GVRP_System_Test_Cases.xlsx (requires openpyxl)
+# Legacy per-domain / per-pillar workbooks (requires openpyxl)
+py GVRP_Document/04-test-design/tools/build_test_cases.py
 py GVRP_Document/04-test-design/tools/build_test_cases.py --system
 ```

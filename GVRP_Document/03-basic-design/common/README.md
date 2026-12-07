@@ -14,8 +14,9 @@ Where a domain deviates, the domain README says so and links back here.
 |---|---|
 | Base path | `/api/v1` (fixed in `server.servlet.context-path`-free controllers, i.e. written into each `@RequestMapping`) |
 | Media type | `application/json`, UTF-8 |
-| Auth header | `Authorization: Bearer <jwt>` on every non-public request |
-| API key header | `X-API-Key` on `/api/v1/solutions/callbacks/**` only |
+| Auth header | `Authorization: Bearer <jwt>` on every non-public user request |
+| Inbound callback API key | `X-API-Key` (`Entry: engine.api.key` / `Engine: entry.api-key`) on `/api/v1/solutions/callbacks/**` (`ApiKeyAuthenticationFilter`, grants `ROLE_ENGINE_SERVICE`, `SEC-012`) |
+| Outbound Engine API key | `X-Engine-Key` (`Entry: engine.inbound-key` → `Engine: gvrp.security.inbound-key`, verified by `ServiceKeyFilter` on all Engine endpoints except exact `GET /api/v1/optimization/health`) |
 | CORS | `/api/**` from `localhost`, `127.0.0.1` and any `192.168.*.*` origin, credentials allowed |
 | CSRF | disabled |
 | API versioning | path only; there is no version negotiation and no second version |
@@ -36,37 +37,27 @@ dev server only.
 | Enumerations | upper-case tokens (`PROCESSING`, `COMPLIANT`, `ON_ROUTE`) |
 | Ids | `bigint`, serialised as JSON numbers |
 
-### The one place the convention leaks
+### Bean-validation `field` naming
 
-Bean-validation failures report the **Java** field name, not the JSON name. A request body that uses
-`full_name` produces:
-
-```json
-{ "errors": [ { "code": "0040001", "message": "must not be blank", "field": "fullName" } ] }
-```
-
-Observed at runtime on `POST /api/v1/auth/register`, 2026-10-30. A client that maps `field` back to a form
-control by stripping the JSON path cannot do it mechanically: it needs a camelCase→snake_case conversion,
-or a fixed mapping table. Every other error producer uses the JSON name or no field at all.
+Bean-validation failures (`MethodArgumentNotValidException`) report the **Java** `FieldError.getField()`
+name, not the JSON `snake_case` name. For example, `@NotBlank` on `branchName` produces `field: "branchName"`.
+Most other error producers omit `field` or supply the API field name explicitly.
 
 ---
 
-## 3. Success responses
+## 3. Success responses & pagination bounds
 
 | Shape | Used for |
 |---|---|
 | `201 Created` with a DTO | master-data creates: depots, fleets, vehicles, vehicle types, zones, vehicle permits |
-| `200 OK` with a DTO | every other read and write, including order and job creates and solution revisions |
+| `202 Accepted` with `OptimizationJobDTO` | `POST /api/v1/jobs/plan` (optimization job queued for asynchronous dispatch) |
+| `200 OK` with a DTO | reads and updates, including order create/update, `PATCH /api/v1/orders/status` (`BulkUpdateOrderStatusResponse`), and solution revisions |
 | `200 OK` with `PageResponse<T>` | paginated lists (orders, vehicles) |
-| `200 OK` with an empty body | no endpoint since 2026-11-10 (was `POST /api/v1/auth/register`, now always `403`, SEC-AUTH-002) |
-| `204 No Content` | `PATCH /api/v1/orders/status`, `PUT /api/v1/jobs`, `DELETE /api/v1/zones/{id}`, `DELETE /vehicles/{id}/permits/{permitId}`, and `GET /api/v1/jobs/{id}/progress` when the engine has no progress to report |
-| `202 Accepted` | never returned by Entry; it is the engine's answer to dispatch |
+| `204 No Content` | `PUT /api/v1/jobs` (cancel), `DELETE /api/v1/zones/{id}`, `DELETE /api/v1/vehicles/{id}/permits/{permitId}`, and `GET /api/v1/jobs/{id}/progress` when the engine has no live progress |
 
-There is no `Location` header on create and no `ETag` anywhere. The split between `200` and `201` follows no
-stated rule: it is whatever the individual controller method returns, so a client cannot generalise from the
-verb.
+There is no `Location` header on create and no `ETag` anywhere.
 
-### `PageResponse<T>`
+### `PageResponse<T>` & bounded queries (`PaginationUtils`, `@Min`/`@Max`)
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -77,15 +68,19 @@ verb.
 | `total_pages` | int | `ceil(total_elements / page_size)` |
 | `last` | boolean | Spring Data's `Page.isLast()` |
 
-Request parameters are `page` (default `0`) and `size` (default `10`). There is no maximum size and no
-validation on either: `size=100000` is accepted and executed. Filters differ per endpoint and are listed
-in the domain README.
+All paginated and list-limit endpoints validate their bounds and reject out-of-range inputs with **`400` + `0040002`** (`UNSUPPORTED_VALUE`):
+
+| Endpoint | Parameters & defaults | Enforced bounds (`PaginationUtils` / Bean validation) |
+|---|---|---|
+| `GET /api/v1/orders` | `page=0`, `size=10` | `page >= 0`, `1 <= size <= 25 000` (`AppConstant.MAX_ORDER_PAGE_SIZE`) |
+| `GET /api/v1/vehicles` | `page=0`, `size=10` | `page >= 0`, `1 <= size <= 1 000` (`AppConstant.MAX_VEHICLE_PAGE_SIZE`) |
+| `GET /api/v1/jobs` | `limit=10` | `1 <= limit <= 200` (`AppConstant.MAX_JOB_HISTORY_LIMIT`) |
 
 ---
 
-## 4. Error envelope
+## 4. Error envelope (Entry API & Engine API)
 
-The standard body is a wrapper with an **array**, because one request can produce several errors:
+Following the unified error standardization (`PR #50`), **both** Entry API and Engine API emit the same JSON envelope:
 
 ```json
 {
@@ -103,102 +98,89 @@ The standard body is a wrapper with an **array**, because one request can produc
 | Field | Presence | Content |
 |---|---|---|
 | `code` | always | one of the `ErrorCode` tokens (table below) |
-| `message` | always | English sentence; for validation, the annotation's default message |
-| `resource` | only for `0040402` | the logical resource name: `orders`, `solutions`, `branches`, `pareto_candidates`, … |
-| `field` | only for validation errors | see §2 for the naming inconsistency |
+| `message` | always | English sentence; neutral message for malformed bodies (`SEC-019`) |
+| `resource` | when applicable (e.g. `0040402`) | logical resource name: `orders`, `solutions`, `branches`, `pareto_candidates`, `vehicles`, `fleets`, `depots`, `types` (`AppConstant`), `Driver` (`RouteSendService`), … |
+| `field` | only for field-level validation/type errors | see §2 for bean-validation naming |
 
-`ErrorDetail` is annotated `@JsonInclude(NON_NULL)`, so an absent key means "not applicable" and never
-`null`. Empty arrays are not produced: an error response always carries at least one detail.
+`ErrorDetail` uses `@JsonInclude(NON_NULL)`, so absent optional keys are omitted rather than serialised as `null`. Empty `errors[]` arrays are never emitted.
 
-### Codes
+### Entry `ErrorCode` table
 
-| Code | Message | Meaning |
+| Code | Default message | Meaning |
 |---|---|---|
-| `0040001` | Invalid data validation. | validation failure, malformed body |
-| `0040002` | Unsupported value. | an enum or option outside the accepted set |
-| `0040003` | File size exceed limit. | import file too large |
-| `0040004` | Empty required field. | required value missing |
-| `0040101` | Incorrect login information. | **declared but never returned** — see §5 |
-| `0040301` | Access forbidden. | role or ownership rejection |
-| `0040402` | Resource not found. | no such row *within the branch* |
-| `0040501` | Method not allowed. | supported URL, wrong verb |
-| `0040901` | Resource conflict. | duplicate, or a state that forbids the operation |
+| `0040001` | Invalid data validation. | bean validation failure, malformed body (`SEC-019`), import ceilings (`SEC-LOW-001`), callback ownership mismatch (`SEC-013`) |
+| `0040002` | Unsupported value. | enum/option outside accepted set, pagination/limit out of range, `ConstraintViolationException`, `IllegalArgumentException` |
+| `0040003` | File size exceed limit. | import file exceeds `10 MB` (`FileValidationUtils`) |
+| `0040004` | Empty required field. | missing required servlet request parameter or empty uploaded file (`FileValidationUtils`) |
+| `0040005` | Invalid value type. | path/query parameter type mismatch (`MethodArgumentTypeMismatchException`) |
+| `0040101` | Incorrect login information. | `BadCredentialsException`, `AccountStatusException`, or missing user row after auth |
+| `0040102` | Unauthorized. | missing/invalid JWT or missing `X-API-Key` (`JwtAuthenticationEntryPoint`), or invalid Engine `X-Engine-Key` (`ServiceKeyFilter`) |
+| `0040301` | Access forbidden. | role, method-security (`@PreAuthorize`), or ownership rejection (`ForbiddenException`, `RoleAccessDeniedHandler`) |
+| `0040402` | Resource not found. | no such row *within the branch* (`ResourceNotFoundException`), or unmapped path (`NoResourceFoundException`) |
+| `0040501` | Method not allowed. | supported URL, wrong HTTP verb |
+| `0040601` | Not acceptable. | declared (`406` handler returns empty body to avoid converter error) |
+| `0040901` | Resource conflict. | duplicate plate, wrong entity state, stale revision base, LEZ conflict (`ResourceConflictException`, `RevisionConflictException`) |
 | `0040902` | Invalid order status transition. | order status machine violation |
-| `0040903` | Branch reached job limit. | the three-job rule |
-| `0042201` | Route plan violates hard constraints. | plan rejected before it is sent |
-| `0050001` | Internal server error. | unexpected failure; **also used for `503`** |
-| `0050002` | Backend server error. | engine unavailable (`502`) |
-| `0050003` | Database access error. | declared, not thrown by any handler |
+| `0040903` | Branch reached job limit. | branch already has 3 active (`PENDING` + `PROCESSING`) jobs |
+| `0041301` | Payload too large. | Engine `EngineLimits` exceeded (`maxOrders=25000`, `maxVehicles=5000`, `maxDepots=500`, `maxVehicleTypes=500`) or `gvrp.evaluate.max-stops` (`200`) |
+| `0041501` | Unsupported media type. | wrong `Content-Type` |
+| `0042201` | Route plan violates hard constraints. | infeasible/violating plan on save (`UnprocessablePlanException`) |
+| `0050001` | Internal server error. | unexpected failure; also used on `503` (`JobNotReadyException`) |
+| `0050002` | Backend server error. | engine unavailable / upstream failure (`502`) |
+| `0050003` | Database access error. | declared in enum, not thrown by any handler |
+
+Engine `ErrorCode` defines the 12 codes used by Engine (`0040001`, `0040002`, `0040004`, `0040005`, `0040102`, `0040402`, `0040501`, `0040901`, `0041301`, `0041501`, `0050001`, `0050002`).
 
 ---
 
-## 5. The status code is decided by the exception class, not by the code
+## 5. Exception-to-HTTP mapping (`GlobalExceptionHandler`)
 
-This is the single most misleading aspect of the API, and it is the reason the domain documents list the
-HTTP status and the code **separately**. `GlobalExceptionHandler` maps a class to a status; the `code`
-inside the body is chosen by whatever built the detail. The two do not have to agree.
+`GlobalExceptionHandler` maps each exception class cleanly to an HTTP status and envelope:
 
-| Exception thrown | HTTP status | `code` in the body |
-|---|---|---|
-| `DataInvalidException` | **400** | whatever the throw site put in it — usually `0040001`, but `0040402` for "not found" and `0040901`/`0040903` for conflicts |
-| `ForbiddenException` | **403** | `0040301` |
-| `LezNotFoundException` | **404** | `0040402` |
-| `LezConflictException` | **409** | `0040901` |
-| `RevisionConflictException` | **409** | `0040901`, message suffixed `Latest revision id: <id>` |
-| `UnprocessablePlanException` | **422** | `0042201` |
-| `EngineUnavailableException` | **502** | `0050002` |
-| `JobNotReadyException` | **503** | `0050001` — the `INTERNAL_ERROR` code on a `503` |
-| `HttpMessageNotReadableException` | 400 | `0040001`, message `Malformed request body: <parser cause>` |
-| `MethodArgumentNotValidException` | 400 | `0040001`, one detail per field |
-| `HttpRequestMethodNotSupportedException` | 405 | `0040501` |
-| any other `Exception` | 500 | `0050001` |
-
-So a client must **not** infer the HTTP status from the code, and must not infer "not found" from a `404`.
-A missing row is usually `400` + `0040402`; only the LEZ services throw the exception that produces a real
-`404`. This was verified by test, not only by reading: `ParetoControllerTest#getFrontier_otherBranch_returns400NotFoundEnvelope`
-asserts the `400` and documents the deviation in a comment.
-
-### The login hole this creates
-
-`AuthController.login` calls `authenticationManager.authenticate`. A wrong password raises
-`BadCredentialsException`, an `AuthenticationException`, which no handler matches — so it reaches
-`@ExceptionHandler(Exception.class)` and becomes **`500` + `0050001`**, not `401` + `0040101`. The
-`0040101` code exists in `ErrorCode` and is never used. Status `PARTIALLY_VERIFIED`: this is a static
-derivation from the handler table; no test and no runtime probe covers a failed login, and the branch
-lookup failure in front of it (`400` + `0040402` on an unknown branch name) was observed only because a
-nonexistent branch fails earlier.
+| Exception thrown | HTTP status | `code` in body | Notes |
+|---|---|---|---|
+| `DataInvalidException` | `400` | detail code (usually `0040001`, `0040002`, `0040003`, `0040004`, `0040903`, `0041301`, `0050002`) | explicit service-built `ErrorDetail` list |
+| `MethodArgumentNotValidException` | `400` | `0040001` | one detail per violated bean constraint |
+| `HttpMessageNotReadableException` | `400` | `0040001` | fixed neutral message `"Malformed request body."` (`SEC-019`) |
+| `MethodArgumentTypeMismatchException` | `400` | `0040005` | parameter `field` included; input value never echoed/logged |
+| `MissingServletRequestParameterException` | `400` | `0040004` | missing parameter `field` |
+| `ConstraintViolationException` / `HandlerMethodValidationException` / `IllegalArgumentException` | `400` | `0040002` | includes pagination/limit violations (`PaginationUtils`, `@Min`/`@Max`) |
+| `BadCredentialsException` / `AccountStatusException` | `401` | `0040101` | incorrect login credentials / disabled or locked account |
+| `AuthenticationException` (other, incl. via `JwtAuthenticationEntryPoint`) | `401` | `0040102` | missing/invalid JWT or missing `X-API-Key` |
+| `ForbiddenException` / `AccessDeniedException` | `403` | `0040301` | includes `@PreAuthorize` denials and `RoleAccessDeniedHandler` |
+| `ResourceNotFoundException` | `404` | `0040402` | uniform across all domains D01–D07 (`LezNotFoundException` deleted) |
+| `NoResourceFoundException` | `404` | `0040402` | unmapped paths (e.g. `/api/v1/auth/logout`, `/actuator/health`) |
+| `HttpRequestMethodNotSupportedException` | `405` | `0040501` | wrong HTTP method on an existing route (e.g. `DELETE /api/v1/vehicle-types/{id}`) |
+| `HttpMediaTypeNotAcceptableException` | `406` | *(empty body)* | prevents converter loop |
+| `ResourceConflictException` | `409` | `0040901` | uniform conflict exception across domains (`LezConflictException` deleted) |
+| `RevisionConflictException` | `409` | `0040901` | message suffixed `Latest revision id: <id>` |
+| `HttpMediaTypeNotSupportedException` | `415` | `0041501` | unsupported `Content-Type` |
+| `UnprocessablePlanException` | `422` | `0042201` | hard route constraint violation on save/apply |
+| `CallbackRejectedException` | `422` | `0040001` | callback payload references foreign/missing orders or vehicles (`SEC-013`) |
+| `EngineUnavailableException` | `502` | `0050002` | Engine unreachable / timeout / 401/5xx |
+| `JobNotReadyException` | `503` | `0050001` | callback arrived while job still `PENDING` (engine retries) |
+| any other `Exception` | `500` | `0050001` | unexpected error |
 
 ---
 
-## 6. Three error bodies that are not the envelope
+## 6. Filter-chain authentication errors
 
-| Producer | Status | Body |
-|---|---|---|
-| `JwtAuthenticationEntryPoint` | 401 | `{"path":"/api/v1/orders/1","error":"Unauthorized","message":"Full authentication is required to access this resource","status":401}` |
-| `ApiKeyAuthenticationFilter` | 401 | `{"error": "Unauthorized", "message": "Missing API key"}` (a hand-written string; note the spaces) |
-| `RoleAccessDeniedHandler` | 403 | the standard envelope with `0040301` |
+* **`JwtAuthenticationEntryPoint` (Entry) & `RoleAccessDeniedHandler` (Entry):** forward directly to Spring MVC's `HandlerExceptionResolver`, so unauthenticated (`401 0040102`) and forbidden (`403 0040301`) security rejections emit the **exact same unified envelope** as controller exceptions.
+* **Engine `ServiceKeyFilter`:** rejects missing or invalid `X-Engine-Key` with **`401` + `0040102`** in the **unified `errors[]` envelope** (`PR #50`).
+* **The single remaining non-envelope error body:** `ApiKeyAuthenticationFilter` (Entry) when `X-API-Key` is **present but invalid** — writes `401` with `{"error": "Unauthorized", "message": "Invalid API key"}`. When `X-API-Key` is **absent**, the request passes through to `SecurityConfig` (`.requestMatchers("/api/v1/solutions/callbacks/**").hasRole("ENGINE_SERVICE")`), which triggers `JwtAuthenticationEntryPoint` → unified `401` + `0040102`.
 
-The first two are emitted by servlet filters, before any controller advice can run. Any client-side error
-parser must accept three shapes plus the envelope.
-
-Authentication is evaluated **before** routing: an unauthenticated request to a path that does not exist
-returns `401`, not `404`. Observed on `GET /api/v1/nope`.
+Authentication is evaluated **before** routing: an unauthenticated request to a nonexistent path returns `401` (`0040102`), not `404`.
 
 ---
 
 ## 7. Request validation
 
-Two mechanisms, used inconsistently:
-
 | Mechanism | Where | Failure |
 |---|---|---|
-| Bean validation (`@Valid`, `@Validated(Groups)`) | request bodies | 400, one error detail per violated constraint, unordered |
-| Hand-written checks in the service | business rules that depend on the database | 400 with a detail built by the service |
+| Bean validation (`@Valid`, `@Validated(Groups)`, `@Min`/`@Max`) | request bodies and controller params | `400`, one error detail per violated constraint (`0040001` or `0040002`) |
+| Hand-written checks in services & `PaginationUtils` | business rules, limits, ownership, conflicts | `400` (`DataInvalidException`, `IllegalArgumentException`), `404` (`ResourceNotFoundException`), or `409` (`ResourceConflictException`) |
 
-Validation groups exist (`OrderInputDTO.OnCreate`, `OnUpdate`), so the same DTO accepts different
-required fields on create and update. There is no validation on query parameters except parsing: an
-unparseable `date` is converted to `400` + `0040001` with `field: "date"`, but an out-of-range `size` or a
-negative `page` is passed to Spring Data unchanged.
+Validation groups exist (`OrderInputDTO.OnCreate`, `OnUpdate`), so the same DTO enforces different required fields on create vs update.
 
 ---
 
@@ -207,15 +189,13 @@ negative `page` is passed to Spring Data unchanged.
 | Type | Serialised as | Note |
 |---|---|---|
 | Dates (`LocalDate`) | `YYYY-MM-DD` | request parameter `date` uses the same form |
-| Timestamps (`LocalDateTime`) | ISO-8601 without offset | no explicit format is configured, so Spring Boot's default applies; `PARTIALLY_VERIFIED` — not observed on the wire |
+| Timestamps (`LocalDateTime`) | ISO-8601 without offset | Spring Boot default format |
 | Decimals (demand, cost, emission) | JSON number | `BigDecimal` fields; scale comes from the column, no rounding is applied on output |
-| Enumerations | the enum token as a string | `@Enumerated(EnumType.STRING)` end to end |
+| Enumerations | enum token string | `@Enumerated(EnumType.STRING)` end to end |
 | Booleans | `true` / `false` | |
-| `null` | omitted for `ErrorDetail` only; DTO fields serialise as `null` | no global `NON_NULL` on the DTOs |
+| `null` | omitted on `ErrorDetail` only; DTO fields serialise as `null` | no global `NON_NULL` on DTOs |
 
-Coordinates are **not** GeoJSON in the API. Requests and responses use flat `latitude` / `longitude` pairs;
-the `POINT` columns are converted in the entity layer. The one exception is zone geometry, which travels as
-a list of coordinate pairs in a JSON object.
+Coordinates are **not** GeoJSON in standard order/depot APIs: requests and responses use flat `latitude` / `longitude` pairs while `POINT` columns convert at persistence. Zone geometry (D07) travels as GeoJSON or `polygon_points`.
 
 ---
 
@@ -224,44 +204,36 @@ a list of coordinate pairs in a JSON object.
 | Mechanism | Where |
 |---|---|
 | Revision chain (`parent_solution_id`) + `base_revision_id` on edit | solution editing; a stale base raises `RevisionConflictException` → `409` |
-| Single `CURRENT` `route_sends` row per route | route sending |
-| Nothing | everywhere else — no `@Version`, no `If-Match`, no row locks |
-
-Two planners editing the same order, vehicle or depot produce last-write-wins. The documents call this out
-per domain where it can lose work.
+| Pessimistic lock (`findWithLockById`) + single `CURRENT` `route_sends` row per route | route sending (note open race defect `#52` under live DB contention) |
+| Nothing | orders, depots, fleets, vehicle types — last-write-wins (no `@Version` or `If-Match`) |
 
 ---
 
-## 10. Runtime-observed behaviour
+## 10. Historical runtime baseline (2026-10-30, superseded fixes noted)
 
-Measured on 2026-10-30 against the local development database, Entry started on port 18080 from
-`target/classes` (schema `validate` passed, 61 mappings, 8.7 s startup):
+The 2026-10-30 local baseline probe (`target/classes`, schema `validate`) predates `SEC-AUTH-002`, `SEC-*`, `E-1..E-7`, and `PR #50`. Outcomes changed since that baseline:
 
-| Probe | Result |
+| Historical 2026-10-30 observation | Current `HEAD` (`a4dbae0`) behaviour |
 |---|---|
-| `POST /auth/login` with an unknown branch | `400`, `0040402`, `resource: branches` |
-| `GET /orders/1` with no token | `401`, entry-point body |
-| `POST /solutions/callbacks/complete` with no `X-API-Key` | `401`, `{"error":"Unauthorized","message":"Missing API key"}` |
-| `GET /api/v1/nope` with no token | `401` (not `404`) |
-| `GET /actuator/health` | `500`, `0050001` — the path is `permitAll` but actuator is not a dependency |
-| malformed JSON body | `400`, `0040001`, `Malformed request body: …` |
-| bean validation with four violations | `400`, four details, camelCase `field` names |
-| `POST /auth/register` with valid input | `200`, `User registered successfully`, nothing written to the database |
+| Unknown branch on login returned `400 + 0040402` | **`404 + 0040402`** (`ResourceNotFoundException`) |
+| Wrong password returned `500 + 0050001` | **`401 + 0040101`** (`BadCredentialsException` handler) |
+| `GET /orders/1` (no token) returned `{path, error, status}` | **`401 + 0040102`** unified `errors[]` envelope (`JwtAuthenticationEntryPoint` → `HandlerExceptionResolver`) |
+| `POST /solutions/callbacks/complete` (no `X-API-Key`) returned non-envelope `{"message":"Missing API key"}` | **`401 + 0040102`** unified envelope (missing header falls through to `ENGINE_SERVICE` role check; only invalid `X-API-Key` writes non-envelope JSON) |
+| `GET /actuator/health` returned `500` | **`404 + 0040402`** (`NoResourceFoundException`) |
+| Malformed JSON echoed `Malformed request body: <parser cause>` | **`400 + 0040001`** fixed neutral `"Malformed request body."` (`SEC-019`) |
+| `POST /auth/register` stub returned `200` (nothing written) | **`403 + 0040301`** disabled (`SEC-AUTH-002`) |
 
-The last row is a stub, not a feature: `AuthController.register` has no persistence. Superseded
-2026-11-10 (SEC-AUTH-002): every register call now answers `403`, `0040301`, "Self-registration is
-disabled. Accounts are provisioned by an administrator."
+---
 
 ## Sources
 
 `GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/exception/**`
 (`GlobalExceptionHandler`, `ErrorDetail`, `ErrorResponse`, `ErrorDetails`, `DataInvalidException`,
-`ForbiddenException`, `UnprocessablePlanException`, `RevisionConflictException`,
-`EngineUnavailableException`, `JobNotReadyException`),
-`.../util/ErrorCode.java`, `.../security/{JwtAuthenticationEntryPoint,ApiKeyAuthenticationFilter,RoleAccessDeniedHandler}.java`,
-`.../dto/response/PageResponse.java`, `.../dto/request/{LoginRequest,RegisterRequest}.java`,
-`.../controller/{OrderController,AuthController}.java`,
-`GVRP_Entry_API/src/main/resources/application.properties` (`spring.jackson.property-naming-strategy`),
-`GVRP_Entry_API/src/test/java/org/truong/gvrp_entry_api/controller/ParetoControllerTest.java`,
-`GVRP_Entry_client_v2/src/environments/environment.ts`, `GVRP_Entry_client_v2/proxy.conf.json`,
-and the runtime probes recorded in §10.
+`ForbiddenException`, `ResourceNotFoundException`, `ResourceConflictException`, `CallbackRejectedException`,
+`UnprocessablePlanException`, `RevisionConflictException`, `EngineUnavailableException`, `JobNotReadyException`),
+`.../util/{ErrorCode,PaginationUtils,AppConstant}.java`,
+`.../security/{ApiKeyAuthenticationFilter,RoleAccessDeniedHandler}.java`,
+`.../security/jwt/JwtAuthenticationEntryPoint.java`,
+`.../config/SecurityConfig.java`, `.../dto/response/PageResponse.java`,
+`GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/{exception,security,config}/**`,
+`GVRP_Entry_client_v2/src/environments/environment.ts`, `GVRP_Entry_client_v2/proxy.conf.json`.

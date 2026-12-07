@@ -1,5 +1,5 @@
 @startuml
-!theme plain
+!include ../../../_shared/puml-flow-theme.puml
 actor Driver
 participant "Driver view\n/driver" as UI
 participant "DriverController" as API
@@ -20,8 +20,9 @@ API --> UI: list of sends
 Driver -> UI: open one send
 UI -> API: GET /api/v1/driver/routes/{sendId}
 API -> SVC: sendDetail(sendId)
+SVC -> DB: findById(sendId)
 alt unknown sendId
-  SVC --> API: 400 + 0040402
+  SVC --> API: 404 + 0040402
 else another driver's send
   SVC --> API: 403 + 0040301
 else own send

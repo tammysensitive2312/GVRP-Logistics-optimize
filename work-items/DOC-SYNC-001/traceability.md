@@ -1,0 +1,34 @@
+# Feature Traceability — DOC-SYNC-001
+
+Feature ID: DOC-SYNC-001
+Inspected source revision: `master @ a4dbae0` (`docs/standardize-specs`)
+Request source: `work-items/DOC-SYNC-001/request.md`
+
+| Requirement ID | Accepted behavior and source | Design section | Code / Doc / Tool artifact | Test / validation check | Evidence and version | Status |
+|---|---|---|---|---|---|---|
+| `DS2-R1` / `REQ-001` (`AC-001`) | Keep 4-level English `GVRP_Document/` structure and sync all drifted specs (`c52bb17..a4dbae0`) against `HEAD` with accurate `Sources` and `ASSUMPTION:` markers (`request.md`, `work-item.json`) | `design.md` §2 | `GVRP_Document/README.md`, `01-requirements/00..04.md`, `02-system-design/01..05.md`, `03-basic-design/{common,D01..D09}/README.md` | Independent `gvrp-reviewer` static trace against `master @ a4dbae0` + `doc-integrity-check.mjs --strict-themes` (`48` md, `0` broken links) | `work-items/DOC-SYNC-001/review.md` (`ACCEPTED_WITH_LIMITATIONS`, `STRONG`), `verification.md` | `VERIFIED` *(static/doc scope)* |
+| `DS2-R2` / `BR-DOC-002` | Record all 10 open GitHub Issues (`#52`–`#61`) accurately in watchlists and test specs without editing product code (`request.md`) | `design.md` §1.1, §3 | `01-requirements/04-non-functional.md`, `02-system-design/03-integration.md`, `03-basic-design/{D02..D06}/README.md`, `04-test-design/{01-test-strategy,02-system-test-plan,system-test-cases.csv}` | `git diff --name-status master..HEAD` (`0` product/test/harness files modified) + `review.md` cross-check | `work-items/DOC-SYNC-001/implementation.md`, `review.md` | `VERIFIED` |
+| `DS2-R3` / `REQ-002` (`AC-002`) | Standardize all PlantUML diagrams (`_shared/puml-flow-theme.puml`, `_shared/puml-styling.puml`, C4 stdlib) and re-render every sibling `.svg` (`request.md`, `work-item.json`) | `design.md` §1.4 | All `42` `.puml` + `.svg` pairs under `GVRP_Document/{01-requirements,02-system-design,03-basic-design}/**/diagrams/` | `node tools/qa-workflow/doc-integrity-check.mjs --strict-themes` (`42/42` SVGs valid, `42/42` active theme includes) + scratch PNG visual checks | `verification.md` | `VERIFIED` |
+| `DS2-R4` / `REQ-003` (`AC-003`) | Standardize `04-test-design/` (`01-test-strategy.md`, `02-system-test-plan.md`, `system-test-cases.csv`), rewrite all 164 `TC-*` titles to `Verify ...`, export `--human` 2-sheet XLSX without touching `tools/system-test/` (`request.md`, `work-item.json`) | `design.md` §1.5 | `GVRP_Document/04-test-design/{01-test-strategy.md,02-system-test-plan.md,test-cases.csv,system-test-cases.csv}`, gitignored `GVRP_Test_Cases_Human.xlsx` + `exports/*.csv` | `build_test_cases.py --validate-only` (`164` TC, `54` ST), `--human`, `test_build_test_cases.py` (`3/3`), `coverage-audit.mjs` (`48/48` UCs, `136/136` TC links) | `verification.md` | `VERIFIED` *(live ST/MANUAL runs `NOT_RUN`)* |
+| `DS2-R5` / `REQ-004` (`AC-004`) | Supersede `DOC-SYSTEM-001` and migrate 8 completed `work-items/SEC-*` items to `GVRP_Document/_history/decisions/` & `_history/work-item-index.md` (`request.md`, `work-item.json`) | `design.md` §1.2 | `GVRP_Document/_history/decisions/SEC-*.md`, `GVRP_Document/_history/work-item-index.md`, `work-items/` (`8` `SEC-*` folders removed) | `git diff --name-status master..HEAD`, `node tools/qa-workflow/validate-work-item.mjs validate work-items/DOC-SYNC-001/work-item.json`, `doc-integrity-check.mjs` | `implementation.md`, `verification.md` | `VERIFIED` |
+| `DS2-R6` / `REQ-005` (`AC-005`) | Provide automated doc-integrity gate, pass Node/Python/secret checks, and pass independent `gvrp-reviewer` audit before handoff (`request.md`, `work-item.json`) | `design.md` §1.6 | `tools/qa-workflow/doc-integrity-check.mjs`, `tools/qa-workflow/doc-integrity-check.test.mjs` | `node --test tools/qa-workflow/*.test.mjs tools/feature-workflow/workflow.test.mjs` (`24/24` pass), `check-secrets.mjs` (`OK`), `gvrp-reviewer` Round 1 & Round 2 | `review.md`, `verification.md` | `VERIFIED` |
+
+---
+
+## Decision log
+
+| Decision | User source or existing authority | Affected requirements | Follow-up |
+|---|---|---|---|
+| D1–D6 locked `/grill-me` choices (sync to `a4dbae0`, supersede `DOC-SYSTEM-001` + migrate 8 `SEC-*`, preserve 4-level English structure, unify PUML themes, rewrite 164 `Verify ...` titles & export `--human`, stop after each Phase) | User `/grill-me` confirmation (`"Xác nhận"`, `2026-12-03`) in `work-items/DOC-SYNC-001/request.md` | `DS2-R1`–`DS2-R6` | Phases 0–4 executed cleanly per plan |
+| Leave `docs/security/SECURITY_CHECKLIST.md` untouched during `DOC-SYNC-001` | Antigravity adapter rule (`AGENTS.md` supplement: checklist status changes require planner/user decision) + locked scope in `work-item.json` | Outside `DOC-SYNC-001` scope | Surfaced to user as separate housekeeping follow-up (`review.md` §4) |
+| Fix `B1`, `B2`, `B3a`, `B3b`, `N2`–`N12`, and Round 2 micro-nits caught by `gvrp-reviewer` before handoff | Independent reviewer findings + Phase 4 execution authorization (`"Chạy tiếp phase 4"`) | `DS2-R1`, `DS2-R3`, `DS2-R4`, `DS2-R6` | Re-verified in Round 2 (`ACCEPTED_WITH_LIMITATIONS`, `STRONG`) and all 6 gates re-run after final edits |
+
+---
+
+## Synchronization review
+
+- **Requirements versus implementation:** All 6 requirements (`DS2-R1`–`DS2-R6` / `REQ-001`–`REQ-005`) and acceptance criteria (`AC-001`–`AC-005`) are satisfied within the static documentation and QA-tooling scope.
+- **Design versus implementation:** No product code was altered (`0` files touched under `GVRP_Entry_API/`, `GVRP_Engine_API/`, `GVRP_Entry_client_v2/`, or `tools/system-test/`). All `GVRP_Document/` specs match `master @ a4dbae0` (`ServiceKeyFilter`, `EngineLimits` 25k/7200s, unified `ErrorResponse`, `SEC-011..019`, `afterCommit`, `OrderImportRequest` `camelCase` form binding).
+- **Test and documentation coverage:** `48/48` use cases linked; `136/136` automated `TC-*` links resolved (`0` broken); `49/54` `ST-*` cases implemented in `tools/system-test/` (`44/54` matched by strict-regex `coverage-audit.mjs`); `42/42` `.puml` diagrams have active theme includes and valid sibling `.svg`s; `24/24` QA/workflow JS tests pass; `3/3` Python workbook tests pass.
+- **Stale links or changed assumptions:** `0` broken markdown links or unknown UCs in `GVRP_Document/`. Known external follow-ups: (1) `docs/security/SECURITY_CHECKLIST.md` has 4 stale notes referencing `TC-D01-005=200`, `fix/sec-pr1-tenant-and-errors`, `10,000` import ceiling, and deleted `work-items/SEC-*` paths; (2) `tools/system-test/scripts/generate-postman-collection.mjs` retains pre-PR-#50/#51 assertions on `ST-LIM-002/006/007` and `ST-SEC-014`.
+- **Remaining limitations:** Live execution of the `54` `ST-*` system tests and `28` `MANUAL` `TC-*` cases was not performed (`status = NOT_RUN`; `NOT_VERIFIED` at runtime). Documentation describes software behavior only and does not claim scientific validation of the GVRP optimization or emission models (`AGENTS.md` §4, §9).

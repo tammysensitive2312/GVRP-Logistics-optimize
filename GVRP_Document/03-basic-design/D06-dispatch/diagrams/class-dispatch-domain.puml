@@ -1,5 +1,6 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../../_shared/puml-styling.puml
 title D06 dispatch domain (route sends)
 
 enum UserRole {
@@ -8,7 +9,7 @@ enum UserRole {
   DRIVER
 }
 
-class User {
+class User <<Entity>> {
   id: Long
   branch: Branch
   username: String
@@ -17,7 +18,7 @@ class User {
   enabled: Boolean
 }
 
-class RouteSend {
+class RouteSend <<Entity>> {
   id: Long
   solution: Solution
   route: Route
@@ -32,10 +33,10 @@ enum SendStatus {
   SUPERSEDED
 }
 
-class Solution {
+class Solution <<Entity>> {
   id: Long
 }
-class Route {
+class Route <<Entity>> {
   id: Long
 }
 

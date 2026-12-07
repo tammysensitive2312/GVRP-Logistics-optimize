@@ -1,12 +1,13 @@
 @startuml
-!theme plain
+!pragma layout smetana
+!include ../../../_shared/puml-flow-theme.puml
 title D05 solution status and revision type
 
 state "Solution status (SolutionStatus), set once at insert" as S {
   [*] --> SUCCESS : callback / revision / Pareto apply,\nno order unassigned
   [*] --> PARTIAL_SUCCESS : callback / revision / Pareto apply,\nsome orders unassigned
   [*] --> INFEASIBLE : completion callback,\nno feasible plan
-  state INITIAL #EEEEEE : declared in the enum,\nnever written by any code path
+  state INITIAL #F1F5F9 : declared in the enum,\nnever written by any code path
 }
 
 state "Revision chain (SolutionType)" as R {
@@ -19,11 +20,11 @@ state "Revision chain (SolutionType)" as R {
   PARETO_ALTERNATIVE --> PARETO_ALTERNATIVE : apply another candidate
 }
 
-note bottom of R
-  Every new revision is a new row (parent_solution_id = base);
+note as N_REV
+  Every new revision is inserted as a new row (parent_solution_id = base);
   an existing row's status and type never change.
-  A save or apply on a base that is not the latest revision is 409
-  (RevisionConflictException carrying the latest id); nothing is written.
-  FILE_IMPORTED exists in the enum; no code path creates it.
+  Saving or applying against a stale base answers 409 (RevisionConflictException
+  carrying the latest revision id); nothing is written.
+  FILE_IMPORTED exists in SolutionType; no code path creates it.
 end note
 @enduml

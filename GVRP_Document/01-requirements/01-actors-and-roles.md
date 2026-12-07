@@ -8,7 +8,7 @@
 | Driver | Human, role `DRIVER` | Employee of a branch who receives a sent route and reads it on a phone | `/login` → `/driver` |
 | Customer | Human, role `CUSTOMER` | Role exists in the model. No customer screen exists in Client v2 and every business endpoint refuses the role | `/login` only |
 | Anonymous visitor | Human, no token | Can log in and open the solution deep link, which redirects to login | `/login`, `/?solution=<id>` |
-| Optimisation Engine | System | Computes plans and calls the Entry API back | `POST /api/v1/solutions/callbacks/*` with the engine API key |
+| Optimisation Engine | System | Computes plans and exchanges service requests with the Entry API | Entry → Engine with `X-Engine-Key` (`ServiceKeyFilter`); callbacks `POST /api/v1/solutions/callbacks/*` with `X-API-Key` (`ROLE_ENGINE_SERVICE`) |
 | Geocoding provider | System | Resolves an address to coordinates when an order has none | called by the Entry API |
 | OSRM routing/tiles | System | Leg geometry and ETA for the planner map | called by the client |
 | SMTP server | System | Delivers success, failure and cancellation e-mails | called by the Entry API |
@@ -28,10 +28,12 @@ Authentication is stateless JWT:
    (`findByUsernameAndBranchId`), so the same username may exist in two branches.
 4. The token carries `username`, `userId`, `branchId`, `role`.
 5. Every later request re-loads the user and accepts the token only while the account is enabled,
-   not locked, and the token's user id still matches (`BR-008`).
+   not locked, and the token's `userId`, `branchId` and `role` claims still match the loaded user
+   (`BR-008`, `SEC-016`).
 
-Because the branch is part of the login, a user cannot silently switch branch by changing a request
-body: the branch used by the server always comes from the token (`BR-001`).
+Because the branch is enforced from the reloaded user record (matching the login token), a user
+cannot silently switch branch by changing a request body or presenting a stale-branch token: the
+branch used by the server always comes from the authenticated principal (`BR-001`).
 
 ## Permission matrix
 
@@ -41,7 +43,7 @@ Authorisation is path-based, in this order (`SecurityConfig.filterChain`):
 /api/v1/auth/**                  permitAll
 /swagger-ui/**, /v3/api-docs/**  permitAll
 /actuator/health                 permitAll
-/api/v1/solutions/callbacks/**   permitAll  (engine API key checked by a filter)
+/api/v1/solutions/callbacks/**   hasRole(ENGINE_SERVICE)  (granted by ApiKeyAuthenticationFilter on valid X-API-Key; SEC-012)
 /api/v1/driver/**                hasRole(DRIVER)
 /api/v1/**                       hasRole(PLANNER)
 any other request                authenticated
@@ -56,7 +58,7 @@ any other request                authenticated
 | `/api/v1/orders/**`, `/api/v1/jobs/**`, `/api/v1/solutions/**` (except callbacks), `/api/v1/routes/**`, `/api/v1/pareto` paths | deny 401 | deny 403 | deny 403 | **allow** |
 | `/api/v1/depots`, `/api/v1/vehicle-types`, `/api/v1/vehicles`, `/api/v1/vehicles/{id}/permits`, `/api/v1/fleets` | deny 401 | deny 403 | deny 403 | **allow** |
 | `/api/v1/zones/**`, `/api/v1/zone-templates/**`, `/api/v1/lez/order-zones` | deny 401 | deny 403 | deny 403 | **allow** |
-| `POST /api/v1/solutions/callbacks/**` | allow with engine API key; otherwise rejected by the key filter | | | |
+| `POST /api/v1/solutions/callbacks/**` | requires `ROLE_ENGINE_SERVICE`: allow with valid `X-API-Key`; invalid key → `401`; missing key → `401`; user JWT without `ROLE_ENGINE_SERVICE` → `403` | | | |
 | `/actuator/health`, Swagger UI | allow | allow | allow | allow |
 
 The matrix is asserted by existing tests: `RoleAccessTest` (11 cases), `LezRoleAccessTest` (10),
@@ -68,8 +70,9 @@ The matrix is asserted by existing tests: `RoleAccessTest` (11 cases), `LezRoleA
   lives at `/api/v1/drivers`.
 - Every `/api/v1/**` path not under `/api/v1/driver/**` is planner-only, including any future
   customer-facing path. A `CUSTOMER` role therefore has no server-side capability today.
-- The engine callback path is public at the HTTP security layer and protected by an API-key filter;
-  the engine cannot present a user token.
+- Engine callbacks are no longer `permitAll`: `SecurityConfig` requires `ROLE_ENGINE_SERVICE` on the
+  decoded, normalized callback path (`SEC-012`), while `ApiKeyAuthenticationFilter` grants that role
+  after a constant-time comparison of `X-API-Key` (`SEC-004`).
 
 ## Client-side guards
 
@@ -83,22 +86,23 @@ The client enforces routing, not authority: a user who bypasses the guard still 
 
 ## Registration is not implemented
 
-Since 2026-11-10 (`work-items/SEC-AUTH-002`, branch `fix/sec-auth-002`) `POST /api/v1/auth/register`
-refuses every call with the same `403` (`0040301`, "Self-registration is disabled. Accounts are
-provisioned by an administrator."), without reading the body or querying users. No other endpoint
-creates users.
+Since 2026-11-10 ([`SEC-AUTH-002`](../_history/decisions/SEC-AUTH-002.md), branch `fix/sec-auth-002`)
+`POST /api/v1/auth/register` refuses every call with the same `403` (`0040301`, "Self-registration is
+disabled. Accounts are provisioned by an administrator."), without reading the body or querying users.
+No other endpoint creates users.
 
 Superseded behaviour (until 2026-11-10, SEC-008): the endpoint validated that the username and e-mail
 were unused (400 "Username is already taken" / "Email is already in use", a cross-branch existence
 oracle), then returned `"User registered successfully"` without writing a user row.
 
-Consequence for this documentation: `UC-D01-02` describes the intended behaviour and is marked
-`NOT_VERIFIED` in the test design; user provisioning is therefore an out-of-band database operation
-today. `ASSUMPTION:` operators insert users directly, since no migration seeds them.
+Consequence for this documentation: `UC-D01-02` describes the intended behaviour and is disabled at
+runtime; user provisioning is therefore an out-of-band database operation today. `ASSUMPTION:`
+operators insert users directly, since no migration seeds them.
 
 ## Sources
 
-`controller/AuthController.java`, `config/SecurityConfig.java`, `security/JwtAuthenticationFilter.java`,
-`security/UserPrincipal.java`, `entity/User.java`, `entity/enums/UserRole.java`,
+`controller/AuthController.java`, `config/SecurityConfig.java`, `security/jwt/JwtAuthenticationFilter.java`,
+`security/ApiKeyAuthenticationFilter.java`, `security/UserPrincipal.java`, `entity/User.java`,
+`entity/enums/UserRole.java`, `GVRP_Engine_API/.../security/ServiceKeyFilter.java`,
 `GVRP_Entry_client_v2/src/app/app.routes.ts`, `core/guards/*.ts`,
 `src/test/java/.../security/*RoleAccess*Test.java`.

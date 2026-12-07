@@ -35,7 +35,8 @@ mobile application: the driver view is the same SPA, served at `/driver`.
 
 Stated explicitly because the surrounding documentation used to imply otherwise:
 
-* There is no multi-company tenancy. A branch is a tenant; all branches belong to the same operator.
+* There is no separate company entity above `Branch`: each branch row is itself a separate company
+  (tenant) under `AGENTS.md` §15, and cross-branch data access is forbidden.
 * There is no customer-facing surface. The `CUSTOMER` role exists and is refused by every business
   endpoint.
 * There is no scheduling of recurring plans. Every plan is requested by a planner.
@@ -61,9 +62,9 @@ Stated explicitly because the surrounding documentation used to imply otherwise:
 |---|---|---|---|
 | Client v2 | Entry | HTTPS, JSON, `Authorization: Bearer` | Base path `/api/v1`; in development an Angular dev-server proxy forwards `/api` to `localhost:8080` |
 | Legacy client | Entry | HTTP, JSON | Absolute URL in the source; no proxy, no auth header wiring beyond the token it stores |
-| Entry | Engine | HTTP, JSON | One `RestTemplate`, 1-minute connect timeout, 3-minute read timeout. **No authentication header.** |
-| Engine | Entry | HTTP, JSON, `X-API-Key` | Callbacks; Entry compares the header with its own `engine.api.key` |
-| Entry | MySQL | JDBC | `ddl-auto=validate`; schema comes from SQL files, not from Hibernate |
+| Entry | Engine | HTTP, JSON, `X-Engine-Key` | One `RestTemplate`, 1-minute connect timeout, 3-minute read timeout; `EngineApiClientImpl` attaches `X-Engine-Key` (`engine.inbound-key`) per Engine request only (`SEC-ENGINE-001`) |
+| Engine | Entry | HTTP, JSON, `X-API-Key` | Callbacks; `ApiKeyAuthenticationFilter` performs constant-time comparison with `engine.api.key` and grants `ROLE_ENGINE_SERVICE`, enforced by `SecurityConfig` on `/api/v1/solutions/callbacks/**` (`SEC-004`, `SEC-012`) |
+| Entry | MySQL | JDBC | `ddl-auto=update` in tracked properties; schema SQL files live in `database/` (Gate B targets `validate`) |
 | Engine | Result spool | File IO | Writes before posting; marks sent or poisoned afterwards |
 | Entry | Goong | HTTPS | Client-side key from configuration |
 | Entry | SMTP | SMTP | Plain `JavaMailSender` |
@@ -83,10 +84,13 @@ Stated explicitly because the surrounding documentation used to imply otherwise:
 3. **The client talks to three external hosts directly** (OSRM, Google tiles, nothing else). Every
    other integration is server-side. This means the browser's network policy, not the server's, decides
    whether maps and fallback geometry work.
-4. **Entry is the only trusted component.** Branch scoping, role checks, LEZ certification and the
-   job limit all live in Entry. The engine has no security layer at all: it accepts any caller and
-   only *sends* the API key, on callbacks. Entry therefore trusts the engine as far as the API key
-   proves identity, and the engine trusts every caller.
+4. **Entry is the tenant and business authority; Engine enforces service-key auth and work ceilings.**
+   User JWT auth, branch scoping, LEZ certification and the 3-job cap all live in Entry. Since
+   `SEC-ENGINE-001` (`2b1167b`, PR `#51`), `ServiceKeyFilter` enforces `X-Engine-Key`
+   (`gvrp.security.inbound-key`) on every Engine endpoint except exact `GET /api/v1/optimization/health`,
+   while `EngineLimits` and `SolverDeadline` enforce input/work/runtime ceilings. Entry→Engine
+   authenticates with `X-Engine-Key`, and Engine→Entry callbacks authenticate with `X-API-Key`
+   (`ROLE_ENGINE_SERVICE`).
 
 ---
 

@@ -13,16 +13,19 @@ Use cases: UC-D07-01 … UC-D07-11. Rules: BR-070 … BR-083 (LEZ section).
 
 ---
 
-## 1. Screens
+## 1. Screens & frontend hardening
 
 | Route | Component | Purpose |
 |---|---|---|
 | `/admin/zones` | `ZonesAdminComponent` | the branch's zones, link or copy a template, enable/disable, delete, open the editor |
-| — | `ZoneEditorDialogComponent` | COPIED zones only: name, geometry (draw on the map, paste or upload GeoJSON, load example), rules with presets and warnings |
+| — | `ZoneEditorDialogComponent` | COPIED zones only: name, geometry (draw on map, paste/upload GeoJSON, load example), rules with presets and warnings |
 | — | `ZoneMapComponent` | Leaflet preview; editable drawing control when used by the editor |
 | `/main` (Route tab) | `CompliancePanelComponent` | per-route status, violations (clickable, focuses the leg on the map), recheck, LEZ-unassigned orders |
 
 `/admin/zones` is guarded by `AuthGuard` and `setupGuard` inside `AdminLayoutComponent`.
+
+* **Polygon drawing & rule presets (`LEZ-FIX-001`):** `zone-draw.utils.ts` detects polygon edge self-intersections / crossings before save, while `ZoneEditorDialogComponent` and `ZoneMapComponent` provide drawing improvements and rule-preset shortcuts.
+* **XSS hardening (`SEC-XSS-001`):** Leaflet popup/tooltip HTML strings constructed in `ZoneMapComponent`, `MapService`, and `MarkerService` escape user/database text via `escapeHtml` (`html.utils.ts`).
 
 ---
 
@@ -79,15 +82,16 @@ name, not by its key. Statuses: `state-lez-status.puml`.
 
 ## 4. Errors
 
+Following error unification (`0f1f56d` / `PR #50`), `LezNotFoundException` and `LezConflictException` were
+removed and replaced by the shared `ResourceNotFoundException` and `ResourceConflictException` used across all
+Entry domains (D01–D07):
+
 | Situation | Status | Code |
 |---|---|---|
-| no branch context | 403 | `0040301` |
-| unknown or foreign template, zone, vehicle, solution, route | **404** | `0040402` (`LezNotFoundException`) |
-| second LINK, edit/rename/acknowledge of a LINKED zone, delete with permits | 409 | `0040901` (`LezConflictException`) |
-| invalid GeoJSON, too many vertices or rules, invalid rule, bad `date`, bad `orderIds`, wrong acknowledge version, blank/duplicate/too long name | 400 | `0040001` |
-
-D07 is the one planner domain where unknown ids really answer `404`; D03–D06 answer `400` for the same
-situation.
+| no branch context | `403` | `0040301` (`ForbiddenException`) |
+| unknown or foreign template, zone, vehicle, solution, route | `404` | `0040402` (`ResourceNotFoundException`) |
+| second LINK, edit/rename/acknowledge of a LINKED zone, delete with permits | `409` | `0040901` (`ResourceConflictException`) |
+| invalid GeoJSON, too many vertices or rules, invalid rule, bad `date`, bad `orderIds`, wrong acknowledge version, blank/duplicate/too long name | `400` | `0040001` (`DataInvalidException`) |
 
 ---
 
@@ -102,9 +106,10 @@ recheck), `route_stops` (legs read), `orders`, `vehicles`, `depots` (read). Migr
 
 `GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/controller/{ZoneTemplateController,BranchZoneController,LezMembershipController,LezComplianceController}.java`,
 `.../service/lez/{ZoneService,ZoneTemplateService,ZoneMembershipService,ComplianceReadService,RouteComplianceService,RestrictionCompiler,ComplianceChecker,RuleValidator,RuleEvaluator,GeoJsonGeometryParser,LezSupport}.java`,
+`.../exception/{GlobalExceptionHandler,ResourceNotFoundException,ResourceConflictException}.java`,
 `.../dto/request/{BranchZoneCreateRequest,BranchZoneUpdateRequest,ZoneAcknowledgeRequest,ZoneRuleInputDTO}.java`,
 `.../dto/response/{BranchZoneDTO,SolutionComplianceDTO,OrderZoneMembershipDTO,RouteGeometryDTO}.java`,
 `.../entity/{BranchZone,BranchZoneRule,ZoneTemplate,ZoneRuleTemplate,VehiclePermit,Route}.java`,
 `GVRP_Entry_API/src/main/resources/database/migrations/2026-10-2{7,8}-*.sql`,
 `GVRP_Entry_client_v2/src/app/features/admin/zones/**`, `.../features/main/orders/lez-compliance-panel/**`,
-`01-requirements/03-business-rules.md`.
+`GVRP_Entry_client_v2/src/app/shared/utils/html.utils.ts`, `01-requirements/03-business-rules.md`.

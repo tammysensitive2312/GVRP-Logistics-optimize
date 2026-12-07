@@ -1,13 +1,14 @@
 @startuml
+!pragma layout smetana
 !include ../../../_shared/puml-styling.puml
 
 title D01 authentication and session — classes
 
-package "security" {
+package "security & config" {
   class SecurityConfig <<Controller>> {
     +filterChain(http): SecurityFilterChain
     +authenticationManager(): AuthenticationManager
-    +passwordEncoder(): PasswordEncoder
+    +apiKeyFilterRegistration(filter): FilterRegistrationBean
   }
   class JwtAuthenticationFilter <<Controller>> {
     +doFilterInternal(req, res, chain)
@@ -20,8 +21,8 @@ package "security" {
   class RoleAccessDeniedHandler <<Controller>>
   class JwtTokenProvider <<Service>> {
     +generateTokenWithClaims(username, userId, branchId, role): String
+    +parseValidClaims(token): Optional<Claims>
     +validateToken(token): boolean
-    +getUsernameFromToken / getUserIdFromToken / getBranchIdFromToken / getRoleFromToken
   }
   class CustomUserDetailsService <<Service>>
   class BranchAwareAuthenticationProvider <<Service>> {
@@ -33,8 +34,8 @@ package "security" {
 
 package "controller" {
   class AuthController <<Controller>> {
-    +login(LoginRequest): LoginResponse
-    +register(RegisterRequest): String
+    +login(LoginRequest): ResponseEntity<LoginResponse>
+    +register(): ResponseEntity<Void>
   }
 }
 
@@ -47,13 +48,10 @@ package "dto" {
   class LoginResponse <<DTO>> {
     accessToken: String
     userId: Long
+    username: String
     branchId: Long
     branchName: String
     role: String
-  }
-  class RegisterRequest <<DTO>> {
-    username/email/fullName/password: String
-    branchId: Long
   }
 }
 
@@ -72,8 +70,6 @@ package "entity + repository" {
   }
   class UserRepository <<Repository>> {
     +findByUsernameAndBranchId(username, branchId)
-    +existsByUsername(username): boolean
-    +existsByEmail(email): boolean
   }
   class BranchRepository <<Repository>> {
     +findByName(name): Optional<Branch>
@@ -88,7 +84,6 @@ class CurrentUserUtil <<Service>> {
 
 AuthController --> LoginRequest
 AuthController --> LoginResponse
-AuthController --> RegisterRequest
 AuthController --> BranchRepository
 AuthController --> UserRepository
 AuthController --> JwtTokenProvider
@@ -99,12 +94,18 @@ BranchAwareAuthenticationProvider --> UserRepository
 CustomUserDetailsService --> UserRepository
 JwtAuthenticationFilter --> JwtTokenProvider
 JwtAuthenticationFilter --> CustomUserDetailsService
-JwtAuthenticationFilter ..> CurrentUserUtil : sets request attributes
+JwtAuthenticationFilter ..> CurrentUserUtil : sets request attributes\nfrom reloaded User
 SecurityConfig --> JwtAuthenticationFilter
 SecurityConfig --> ApiKeyAuthenticationFilter
 SecurityConfig --> JwtAuthenticationEntryPoint
 SecurityConfig --> RoleAccessDeniedHandler
 SecurityConfig --> BranchAwareAuthenticationProvider
 User --> Branch
-JwtTokenProvider ..> User : claims sourced from the user row
+JwtTokenProvider ..> User : claims sourced from user row
+
+note right of AuthController
+  POST /api/v1/auth/register takes no parameters
+  and unconditionally throws ForbiddenException
+  (403 0040301, SEC-AUTH-002).
+end note
 @enduml
