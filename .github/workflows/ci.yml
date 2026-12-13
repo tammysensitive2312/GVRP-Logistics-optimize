@@ -128,7 +128,7 @@ jobs:
       # SEC-001: no literal secret values in tracked configuration files.
       - run: node tools/check-secrets.mjs
       # Independent route-set evaluator (GVRP_Benchmark/evaluator/DESIGN.md), stdlib only.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - name: Evaluator tests
