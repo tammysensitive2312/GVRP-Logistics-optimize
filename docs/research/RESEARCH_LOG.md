@@ -480,6 +480,7 @@ Result: equation confirmed line-by-line (co2/m = e*150000/1e9; fuel/m=costPerKm/
 Review: ACCEPTED_WITH_LIMITATIONS (static + reported-reads). Historical correction applied: defaultFeatures()/180 genuinely existed pre-452d0c5 and correctly explains old 0.180 logs; stale references in ENGINE_V1_TO_V2.md + MeasuredLawsTest comments re-scoped in place (not deleted). Refinement: Entry parseFeatures throws on null, so end-to-end NPE needs direct engine callers.
 Promoted: equation half into STATE-CARBON-001 scope (already held the formula); live values stay in log + artifact, not PROJECT_STATE (reviewer: not independently re-queried).
 Next: VQ-004 independence experiment � Huge 1 heterogeneous fleet is the valid testbed; uniform-12.3 branches are the control case.
+Superseded 2026-12-14: the user confirmed 12.3 is dummy data on every branch; the uniform-12.3 control case is withdrawn (see the 2026-12-14 Step 0 entry).
 
 ## 2026-11-04 - Independent route-set evaluator designed (not implemented)
 
@@ -534,3 +535,23 @@ Result: under CVRPLIB's convention (legs truncated to one decimal) all 56 publis
 Verify: 60 unittest cases pass.
 Artifact: docs/research/observations/EVAL-E4-solomon-anchor-2026-11-10.md.
 Status: evaluator time-window/capacity/distance logic VERIFIED against an external reference for the VRPTW scope; cost, emission, skill and road-leg paths are outside that scope. Not promoted to PROJECT_STATE (review pending).
+
+## 2026-12-14 — Step 0 locked: M1 load-dependent emission parameter provenance & Branch 1 exclusion
+
+Context: Preparation for rewriting the core objective (`C_money + λ · P · E`) and adding a load-linear emission model (`M1` / `EM1-load-linear-v1`) prior to Step 1 implementation. No code or tests modified.
+
+Evidence & Verification:
+- UK Government GHG Conversion Factors for Company Reporting 2025, flat file version 1 (`ghg-conversion-factors-2025-flat-format.xlsx`, `gov.uk`, `Scope 1 · Delivery vehicles · HGV (all diesel)`, `kg CO2e/km`): `VERIFIED` — user verified directly against the official xlsx v1 file on `2026-12-14`; `agy` only recomputed the full/empty ratios and $\delta$ values around 50% laden (`Rigid >3.5-7.5t`: `0.46138/0.50103/0.54068`, `δ=0.0791`; `Rigid >7.5-17t`: `0.55061/0.62832/0.70603`, `δ=0.1237`; `All rigids`: `0.67912/0.80803/0.93695`, `δ=0.1595`; `Articulated >3.5-33t`: `0.62775/0.78163/0.93552`, `δ=0.1969`; `Articulated >33t`: `0.64734/0.85827/1.06921`, `δ=0.2458`). This corrected an earlier `search_web` summary error for `Rigid >3.5-7.5t` (`0.54680/0.58758/0.62837`) and an incorrect rigid-class mapping for `SEMI_TRUCK`.
+- Xiao et al. (2012, `doi:10.1016/j.cor.2011.08.013`, Crossref verified) `3/2` ratio, CMEM steady-speed checks (`doi:10.1016/j.trb.2011.02.004`, `doi:10.1016/j.trb.2014.09.008`), and EMEP/EEA COPERT 50%-load baseline remain `PARTIALLY_VERIFIED` (original PDFs/guidebook not inspected).
+- `gvrp_db` read-only inspection (`gvrp-dbhub`, 2026-12-14): all 6 `vehicle_types` rows have `vehicle_features.category = null`, and no `SEMI_TRUCK` rows exist; `M1` parameters must therefore be specified explicitly per vehicle type / bundle rather than inferred silently from `category`.
+
+Decisions (supervisor Claude, delegated by the user, 2026-12-14; 12.3 scope confirmed by the user):
+1. Petrol motorcycle (`id=9005`): `δ = 0` in the primary scenario (sourced parameters only); `δ = 0.10` (`HYPOTHESIS`) restricted to sensitivity analysis; any conclusion dependent on motorcycle `δ` must explicitly note this caveat.
+2. Ford Transit van (`id=9006`): `δ = 0.067` (midpoint of `[0.054, 0.079]`, labeled `PARTIALLY_VERIFIED / EXTRAPOLATION`), with mandatory sensitivity runs at both `0.054` and `0.079`.
+3. 5-tonne truck (`id=9003`): `δ = 0.124` (exact DESNZ 2025 v1 source `δ = 0.1237` recorded in `LITERATURE.md` §5).
+4. Electric motorcycle (`id=9004`): `δ = 0` (`VERIFIED`, tank-to-wheel `E-D3`).
+5. `SEMI_TRUCK`: mapped to DESNZ 2025 Articulated rows (`δ = 0.197` for `>3.5-33t`, `δ = 0.246` for `>33t`); the `capacity ≤ 20,000 kg ↔ GVW ≤ 33t` threshold is labeled `EXTRAPOLATION` (assumed 13–15 t curb weight); not used in experiments (absent from DB).
+6. `emission_factor = 12.3` is user-created dummy data on every branch that has carried it (today Branch 1, `vehicle_types.id = 1`; on 2026-10-14 nine of ten branches): all such vehicle types/branches are excluded from all experiments, and the uniform-12.3 VQ-004 control case proposed on 2026-10-14 is withdrawn (mirrored in `docs/research/EXPERIMENT_PROTOCOL.md` §9.1).
+
+Promoted: Recorded in `docs/research/LITERATURE.md` §5. No `PROJECT_STATE.md` status changed.
+Next: before Step 1, present per-test `MeasuredLawsTest.java` proposals (`AGENTS.md` §14) for individual user approval. (Diff reviewed by the supervisor and the 12.3 exclusion mirrored in `EXPERIMENT_PROTOCOL.md` §9.1 on 2026-12-14.)
