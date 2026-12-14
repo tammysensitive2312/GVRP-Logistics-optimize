@@ -2,7 +2,7 @@
 the M1 load-dependent emission experiment (Phase 3).
 
 One-command re-run (from repository root):
-    C:\\Users\\ACER\\AppData\\Local\\Programs\\Python\\Python312\\python.exe GVRP_Benchmark/results/load-emission-2026-12-15/analyze.py
+    python GVRP_Benchmark/results/load-emission-2026-12-15/analyze.py
 
 Dependencies: Python 3.12 stdlib, numpy, matplotlib, and local `gvrp_eval`.
 """

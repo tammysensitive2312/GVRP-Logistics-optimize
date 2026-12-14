@@ -139,7 +139,7 @@ Targeted new test suite under `GVRP_Engine_API/src/test/java/org/truong/gvrp_eng
 Full engine test suite & pinned-law verification:
 - `Set-Location GVRP_Engine_API; .\mvnw.cmd -q "-Dtest=MeasuredLawsTest" test`
   - Result: `Tests run: 25, Failures: 0, Errors: 0, Skipped: 0`
-- `Set-Location GVRP_Engine_API; .\mvnw.cmd -q "-Dmaven.test.redirectTestOutputToFile=true" "-DargLine=-javaagent:C:/Users/ACER/.m2/repository/net/bytebuddy/byte-buddy-agent/1.17.8/byte-buddy-agent-1.17.8.jar" test`
+- `Set-Location GVRP_Engine_API; .\mvnw.cmd -q "-Dmaven.test.redirectTestOutputToFile=true" "-DargLine=-javaagent:<local Maven repository>/net/bytebuddy/byte-buddy-agent/1.17.8/byte-buddy-agent-1.17.8.jar" test`
   - Result across all 40 test classes: `Tests run: 202, Failures: 0, Errors: 0, Skipped: 0` (193 baseline + 9 new emission tests).
   - Note on Windows sandbox CLI flags: plain `.\mvnw.cmd -q test` inside the Windows sandbox stalled on Mockito dynamic self-attach (`byte-buddy-agent-1.17.8.jar`) and saturated the harness log pipe on `CircuityFactorMeasurementTest`'s ~1,001,000 `WARN` lines when `vietnam-251213.osm.pbf` is absent; `-DargLine=-javaagent:...` attaches Mockito's agent at JVM startup and `-Dmaven.test.redirectTestOutputToFile=true` directs test stdout/stderr to `target/surefire-reports/*-output.txt` without modifying `pom.xml` or any test.
 

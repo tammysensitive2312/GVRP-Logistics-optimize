@@ -59,7 +59,7 @@ java -cp <cp> org.truong.gvrp_engine_api.experiment.LoadEmissionExperiment `
 From the repository root:
 
 ```powershell
-C:\Users\ACER\AppData\Local\Programs\Python\Python312\python.exe GVRP_Benchmark/results/load-emission-2026-12-15/analyze.py
+python GVRP_Benchmark/results/load-emission-2026-12-15/analyze.py
 ```
 
 ---
