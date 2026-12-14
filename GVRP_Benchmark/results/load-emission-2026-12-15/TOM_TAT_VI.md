@@ -1,0 +1,9 @@
+# Tóm tắt dễ hiểu — lõi phát thải theo tải (M1)
+
+Lõi toán học mới (gọi là M1) dựa trên một sự thật đơn giản: xe tải chở càng nặng thì càng thải nhiều CO₂. Mô hình cũ (M0) chỉ nhìn quãng đường, nên với nó giao đơn nào trước cũng như nhau. M1 thì thấy rằng xe rời kho mang toàn bộ hàng rồi nhẹ dần sau mỗi điểm giao, nên phần khí thải "do tải" bằng tổng của (khối lượng mỗi đơn × quãng đường xe đã chở đơn đó): giao đơn nặng sớm thì xe nhẹ sớm. Ý tưởng phát thải theo tải đã có trong các nghiên cứu về định tuyến giảm ô nhiễm; phần đóng góp ở đây là biến nó thành một phép tính chính xác chỉ cần vài phép cộng mỗi lần bộ giải thử chèn một đơn, gắn vào engine thật như một chế độ bật tùy chọn (không bật thì hệ thống chạy y như cũ), và kiểm chứng bằng cách thử hết mọi thứ tự giao trên bài nhỏ. Để so sánh công bằng, hai mô hình cùng giải 56 bài chuẩn Solomon (100 khách, có khung giờ giao), mỗi bài 5 lần, rồi một chương trình chấm điểm viết riêng tính lại CO₂ của mọi tuyến; cả hai luôn giao đủ 100% đơn. Với xe tải 5 tấn (rỗng thải ít hơn 12,4%, đầy thải nhiều hơn 12,4% so với lúc chở nửa tải), ở các bài có khung giờ rộng M1 giảm 0,42% CO₂ (khoảng tin cậy 95%: 0,20–0,65%) mà quãng đường gần như không đổi; ở các bài khung giờ chặt, nơi gần như không thể đổi thứ tự giao, mức giảm chỉ từ 0 đến khoảng 0,25%. Mức giảm nhỏ nhưng ổn định, và lớn hơn với xe nhạy với tải hơn. Hạn chế: mới thử trên bản đồ phẳng với một loại xe; và ở giá carbon hiện tại (150.000 đ/tấn), chênh lệch CO₂ giữa xe rỗng và xe đầy chỉ đáng khoảng 13 đ/km, bằng 0,26% chi phí nhiên liệu, nên M1 chỉ đổi tuyến khi người dùng ưu tiên mục tiêu xanh.
+
+---
+
+Nguồn số liệu: `docs/research/observations/EXP-LOAD-EMISSION-2026-12-15.md` §6a (10.000 vòng lặp,
+27 bài khung giờ rộng × 5 lần chạy, được chấm lại bằng `gvrp_eval`), §4.3 (56 bài), §5.3 (E2).
+Cơ sở toán học: `docs/research/observations/OBJ-003-load-dependent-emission-core-2026-12-15.md`.

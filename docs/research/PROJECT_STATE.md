@@ -623,21 +623,32 @@ claim: >
   Baseline and experimental route sets can be evaluated with the same
   independent carbon-emission evaluator.
 
-status: NOT_VERIFIED
-evidence_strength: NONE
+status: PARTIALLY_VERIFIED
+evidence_strength: MODERATE
 
-verified_at: null
+verified_at: 2026-12-15
 
 revision:
-  commit: null
-  branch: null
+  commit: "8c71e79"
+  branch: "claude/antigravity-gemini-cli-059012"
 
 evidence:
-  source: []
-  tests: []
-  experiments: []
+  source:
+    - "GVRP_Benchmark/evaluator/gvrp_eval/emission.py (EM0-distance-v1, EM1-load-linear-v1)"
+    - "GVRP_Benchmark/evaluator/DESIGN.md section 1 (independence rules) and section 6"
+  tests:
+    - "GVRP_Benchmark/evaluator/tests (66 tests OK on 2026-12-15, incl. test_emission_em1.py)"
+  experiments:
+    - "docs/research/observations/EXP-LOAD-EMISSION-2026-12-15.md: 1,910 route sets of both arms re-evaluated by gvrp_eval; Java vs Python max relative difference 2.2e-12"
   runtime: []
   external: []
+
+scope_note: >
+  Verified for offline instance bundles and route sets (Solomon-derived
+  bundles; earlier Entry exports in EVAL-E2/E4). The live Engine result path
+  still reports CO2 through SolutionMetricsCalculator (M0 only), so results
+  returned by the running system are not yet scored by the independent
+  evaluator. Supervisor review 2026-12-15.
 
 scope:
   modules:
@@ -652,6 +663,77 @@ contradictions: []
 reverify_when:
   - emission evaluator changes
   - benchmark methodology changes
+```
+
+
+---
+
+## STATE-CARBON-004 — Load-Dependent Emission Objective (M1)
+
+```yaml
+id: STATE-CARBON-004
+
+claim: >
+  The opt-in M1 objective (emission factor linear in on-board load,
+  e(L) = e_empty + s * L, solved with an exact O(1) insertion delta) makes
+  the order of deliveries matter for CO2 and lowers independently evaluated
+  load-dependent CO2 versus the distance-only model M0 at equal service.
+
+status: VERIFIED
+evidence_strength: MODERATE
+
+verified_at: 2026-12-15
+
+revision:
+  commit: "e6d2015 (core), 8c71e79 (evaluator, runner)"
+  branch: "claude/antigravity-gemini-cli-059012"
+
+evidence:
+  source:
+    - "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/emission/"
+    - "docs/research/observations/OBJ-003-load-dependent-emission-core-2026-12-15.md"
+  tests:
+    - "GVRP_Engine_API emission tests (9): closed form, insertion delta vs brute force, delta=0 reduces to M0, 720-permutation optimum"
+    - "Full Engine suite 202 run, 0 failures (supervisor re-run 2026-12-15)"
+  experiments:
+    - "docs/research/observations/EXP-LOAD-EMISSION-2026-12-15.md (E1, sensitivity, E2, section 6a long search)"
+  runtime: []
+  external:
+    - "UK DESNZ 2025 v1 HGV laden factors (LITERATURE.md section 5)"
+
+result: >
+  Solomon 2-series (loose windows), 10,000 iterations, delta 0.124, 135
+  paired runs: EM1 CO2 -0.42 % (95 % CI -0.65 to -0.20 %), CO2 per km
+  -0.30 % (95 % CI -0.38 to -0.21 %), distance -0.13 %; R2 -0.67 %,
+  RC2 -0.50 %, C2 0. Tight-window 1-series: about 0. Effect grows with
+  delta (0.067 to 0.246). 100 % service in every run.
+
+scope:
+  modules:
+    - GVRP_Engine_API
+    - GVRP_Benchmark
+  datasets:
+    - Solomon VRPTW 100-customer instances, planar, 1 unit = 1 km
+  configurations:
+    - homogeneous 5 t truck (id 9003 parameters), delivery-only routes
+
+limitations:
+  - Not verified on road-network matrices or heterogeneous fleets.
+  - Money cost stays load-independent; only CO2 depends on load.
+  - Under the configured carbon price (150,000 VND/t, lambda = 1) the load
+    term is about 0.26 % of fuel cost per km and does not change routes
+    measurably (E2).
+  - jsprit search noise is scaled in metres while costs are in VND
+    (KI-036), so short searches overstate M1-vs-M0 differences.
+  - Vehicle-switch insertions use the old vehicle's arrival distances
+    (OBJ-003 limitation 5).
+
+contradictions: []
+
+reverify_when:
+  - emission package or OptimizationService M1 wiring changes
+  - delta values or emission factors change
+  - road-network or heterogeneous-fleet experiments are run
 ```
 
 ---

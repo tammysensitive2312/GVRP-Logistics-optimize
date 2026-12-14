@@ -2387,7 +2387,96 @@ reverify_when:
 
 ---
 
-# 38. Promotion Rule
+# 38. KI-036 — jsprit Search Noise Is Scaled in Metres While Costs Are in VND
+
+Numbering note: KI-034 (cluster-first sentinel leaks into jsprit maxCosts) and KI-035
+(unassignedJobPenalty never read) are recorded on the unmerged branch
+`claude/infallible-sanderson-c010ac` (commit a6f0c43); this entry takes KI-036 to avoid a clash.
+It shares KI-034's mechanism (maxCosts is a raw distance).
+
+```yaml
+id: KI-036
+title: jsprit Search Noise Is Scaled in Metres While Costs Are in VND
+
+category:
+  - SOLVER
+  - REPRODUCIBILITY
+
+historical_claim: >
+  jsprit 1.8 derives maxCosts from job-to-job transport cost with a null
+  vehicle, which under MatrixBasedTransportCosts is a raw distance in metres,
+  and scales its insertion noise (0.1 x maxCosts) and worst-ruin noise
+  (0.2 x maxCosts) by it. The objective is in VND, at 0.05-60 VND per metre,
+  so the noise-to-cost ratio depends on the cost scale chosen and varies by
+  orders of magnitude between objectives.
+
+status: OPEN
+
+evidence_strength: MODERATE
+
+first_observed:
+  revision: "8c71e79"
+  date: 2026-12-15
+
+last_verified:
+  revision: "8c71e79"
+  date: 2026-12-15
+
+evidence:
+  source:
+    - "jsprit-core 1.8 Jsprit.java:440-462, 495-500 (maxCosts, InsertionNoiseMaker, RuinWorst)"
+  tests: []
+  experiments:
+    - "EXP-LOAD-EMISSION-2026-12-15 4.3: C207 M0_CO2 (0.0525 VND/m) seed-to-seed distance CV 7.86 % at 2,000 iterations"
+    - "EXP-LOAD-EMISSION-2026-12-15 4.5: M0_MIX distance drifts up to 2.58 % across lambda although its objective is proportional to distance"
+    - "EXP-LOAD-EMISSION-2026-12-15 6a: at 10,000 iterations the C2 arms converge to identical routes and the M1-vs-M0 distance gap drops from -0.87 % to -0.13 %"
+  runtime: []
+  issues: []
+  documentation: []
+
+scope:
+  modules:
+    - GVRP_Engine_API
+  configurations:
+    - any objective whose per-metre cost is far from 1
+  datasets:
+    - Solomon 2-series (observed); production not measured
+  problem_size:
+    min: 100
+    max: 100
+
+impact: >
+  Short searches give noisy and cost-scale-dependent solution quality, so
+  comparisons between objectives at 2,000 iterations can show differences
+  that are search noise. Production quality under COST/ECO presets may also
+  depend on the VND scale; not measured.
+
+root_cause: >
+  Unit mismatch between jsprit's internal noise scale (distance) and the
+  objective (money). Causal attribution of the observed variance to this
+  mechanism is a HYPOTHESIS; the variance itself is measured.
+
+mitigation_or_fix: >
+  Experiments: compare arms at a converged iteration budget (10,000 used in
+  6a) and report best-of-seeds. Possible fix (not applied): set
+  Jsprit.Parameter.MAX_TRANSPORT_COSTS in cost units, together with the
+  KI-034 fix.
+
+regression_protection:
+  tests: []
+  guards: []
+
+limitations:
+  - Only planar Solomon instances were run; the production effect is unknown.
+
+reverify_when:
+  - jsprit version or algorithm configuration changes
+  - MAX_TRANSPORT_COSTS is set
+```
+
+---
+
+# 39. Promotion Rule
 
 An issue must not move to `OPEN` merely because:
 
@@ -2412,7 +2501,7 @@ OPEN
 
 ---
 
-# 39. Fix Rule
+# 40. Fix Rule
 
 Do not classify an issue as `FIXED` merely because a patch exists.
 
@@ -2434,7 +2523,7 @@ The verification scope must be recorded.
 
 ---
 
-# 40. Evidence Scope Rule
+# 41. Evidence Scope Rule
 
 A fix verified on:
 
@@ -2464,7 +2553,7 @@ Always retain the scope of evidence.
 
 ---
 
-# 41. Issue vs Project State
+# 42. Issue vs Project State
 
 Use `KNOWN_ISSUES.md` to answer:
 
@@ -2488,7 +2577,7 @@ The historical issue can remain even after the current state becomes verified as
 
 ---
 
-# 42. Maintenance Rule
+# 43. Maintenance Rule
 
 When investigating an issue:
 

@@ -555,3 +555,35 @@ Decisions (supervisor Claude, delegated by the user, 2026-12-14; 12.3 scope conf
 
 Promoted: Recorded in `docs/research/LITERATURE.md` §5. No `PROJECT_STATE.md` status changed.
 Next: before Step 1, present per-test `MeasuredLawsTest.java` proposals (`AGENTS.md` §14) for individual user approval. (Diff reviewed by the supervisor and the 12.3 exclusion mirrored in `EXPERIMENT_PROTOCOL.md` §9.1 on 2026-12-14.)
+
+## 2026-12-15 - EXP-LOAD-EMISSION: M1 vs M0 benchmark on 56 Solomon instances (1,640 runs)
+
+Context: Phase 3 independent re-evaluation and statistical analysis of supervisor-executed `LoadEmissionExperiment` runs (`e1`, `e1s`, `e2`; 2,000 iterations, seeds 1..5, threads 1, `xe tai 5 tan` id=9003, `e_ref=350 g/km`, `P=150,000 VND/t`) using `gvrp_eval` (`EM1-load-linear-v1`).
+Question: Does `M1` reduce independently evaluated `EM1` CO2 vs `M0` at 100% service parity, how does it scale with `delta`, and what money-CO2 trade-off arises in `E2` (`c_km=5000 VND/km`, `lambda in {1..1000}`)?
+Observation:
+- Verification (`VERIFIED`): all 1,640 route sets are feasible with 100/100 served orders and 0 loud warnings; Java CSV vs `gvrp_eval` max relative diff is `2.184e-12` (`<< 1e-6`). E0 anchor: `C101` matches exact published distance `828.9369` (`10` routes) on all 5 seeds; `RC101` best-of-5 is `1648.8139` (`17` routes, `+1.56%` vs `exact`-evaluated published `1623.5571`, `15` routes).
+- E1 (`delta=0.124`, 56 instances): instance-mean `dCO2 = -0.644%` (95% t-CI `[-0.994%, -0.294%]`, `35/11/10` better/worse/equal, sign `p=0.00053559`); best-of-5-seeds `dCO2 = -0.355%` (`[-0.627%, -0.082%]`, `p=0.0014505`); pure load-intensity `d(CO2/km) = -0.322%` (`40/6/10`, `p=3.1e-07`). Gains concentrate in 2-series (`R2 -1.352%`, `RC2 -0.887%`, `C2 -1.222%`) vs tight-TW 1-series (`C1 -0.150%`, `R1 -0.248%`, `RC1 +0.001%`).
+- Sensitivity (`12` instances, `delta in {0.067, 0.124, 0.197, 0.246}`): total `dCO2` moves `-0.415% -> -0.356% -> -0.654% -> -0.859%`, while pure `dLoadIntensity` scales monotonically `-0.044% -> -0.182% -> -0.403% -> -0.672%`.
+- E2 (`lambda=1..1000`): aggregate `M1` vs `M0` stays `win_win_both_lower` at every lambda (`dCO2 -0.084%` to `-0.475%`, `dMoney -0.108%` to `-0.475%`), with only `0`–`1/12` instance means (`0`–`3/60` runs) in the CO2-down/money-up trade-off quadrant. At `lambda=1`, carbon spread is only `0.26%` of `c_km`; `dLoadIntensity` shifts from `+0.047%` (`lambda=1`) to `-0.088%` (`lambda=1000`, `p=0.00781`).
+Interpretation: True load-reordering CO2 reduction at `delta=0.124` is verified but small (`< 1%`) because `delta=0.124` is modest and tight time windows constrain stop permutations. Part of the 2-series distance improvement (`-0.321%` mean, shrinking to `-0.018%` best-of-5) stems from 2,000-iteration convergence noise amplified by `jsprit`'s `maxCosts`-in-metres noise scaling (`Jsprit.java:440-462,495-500`) against VND costs (`0.0525 VND/m` in E1 vs `5.05-57.5 VND/m` in E2).
+Artifact: `docs/research/observations/EXP-LOAD-EMISSION-2026-12-15.md`, `GVRP_Benchmark/results/load-emission-2026-12-15/`.
+Promoted: nothing to `PROJECT_STATE.md` / `KNOWN_ISSUES.md` directly (proposals prepared in Phase 3 handoff).
+
+## 2026-12-15 - Supervisor review of EXP-LOAD-EMISSION and long-search check
+
+Context: supervisor (Claude) review of Phases 1-3 implemented by agy under delegated authority.
+Checks performed by the supervisor: independent Python re-derivation of the O(1) insertion delta
+(2,000 random routes, max relative error 5.5e-16); full Engine suite re-run outside the agy sandbox
+(202 run, 0 failures; baseline 193, 0 failures); evaluator suite (66 OK); review of every diff.
+Fix applied by the supervisor: the runner's unassigned-job penalty is now priced in VND at the
+highest per-metre cost of the arm (was metres only, which made dropping an order cheaper than a
+~30 km detour at lambda 1000; no run had used the old rule).
+New evidence: E1 re-run on all 27 Solomon 2-series instances with 10,000 iterations (270 route sets,
+all re-evaluated by gvrp_eval, parity 2.2e-12). The 2,000-iteration totals were inflated by M0
+search noise: on the same instances dCO2 moves from -1.18 % to -0.42 % (95 % CI -0.65 to -0.20 %)
+and the distance gap from -0.87 % to -0.13 %, while CO2 per km stays at -0.30 % (95 % CI -0.38 to
+-0.21 %, sign p 1.2e-9). C2 arms become identical. See EXP-LOAD-EMISSION section 6a.
+Promoted: STATE-CARBON-004 (VERIFIED, MODERATE, Solomon scope); STATE-CARBON-003 to
+PARTIALLY_VERIFIED (offline bundles); KI-036 opened (jsprit noise in metres vs VND costs).
+Next: road-network (vn instances) and heterogeneous-fleet runs; decide whether to set
+MAX_TRANSPORT_COSTS in cost units together with the KI-034 fix.
