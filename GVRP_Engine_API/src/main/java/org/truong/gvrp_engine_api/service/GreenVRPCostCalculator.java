@@ -132,6 +132,47 @@ public class GreenVRPCostCalculator {
     }
 
     /**
+     * Build GREEN vehicle type using an explicit CO2 emission factor (g CO2/km)
+     * for the per-metre CO2 cost term (used by M1 to pass {@code e_empty}).
+     */
+    public static VehicleTypeImpl buildGreenVehicleType(
+            VehicleType vehicleTypeDTO,
+            double costWeight,
+            double co2Weight,
+            double emissionFactorGramPerKm
+    ) {
+        if (!Double.isFinite(emissionFactorGramPerKm) || emissionFactorGramPerKm < 0.0) {
+            throw new IllegalArgumentException(
+                    "emissionFactorGramPerKm must be finite and >= 0, got: " + emissionFactorGramPerKm);
+        }
+
+        double fuelCostPerKm = vehicleTypeDTO.getCostPerKm();
+        double fuelCostPerMeter = fuelCostPerKm / 1000.0;
+
+        double timeCostPerHour = vehicleTypeDTO.getCostPerHour();
+        double timeCostPerSecond = timeCostPerHour / 3600.0;
+
+        double fixedCost = vehicleTypeDTO.getFixedCost();
+
+        double co2CostPerMeter = emissionFactorGramPerKm * CARBON_PRICE_PER_TON / 1_000_000_000.0;
+        double totalCostPerMeter = (fuelCostPerMeter * costWeight) + (co2CostPerMeter * co2Weight);
+
+        double weightedTimeCost = timeCostPerSecond * costWeight;
+        double weightedFixedCost = fixedCost * costWeight;
+        int scaledCapacity = Math.round(vehicleTypeDTO.getCapacity() * DEMAND_SCALE);
+
+        VehicleTypeImpl.Builder typeBuilder = VehicleTypeImpl.Builder
+                .newInstance("type-" + vehicleTypeDTO.getId())
+                .addCapacityDimension(0, scaledCapacity)
+                .setCostPerDistance(totalCostPerMeter)
+                .setCostPerTransportTime(weightedTimeCost)
+                .setCostPerWaitingTime(weightedTimeCost)
+                .setFixedCost(weightedFixedCost);
+
+        return typeBuilder.build();
+    }
+
+    /**
      * Calculate CO2 emissions for a route (for reporting)
      * <p>
      * Used after optimization to report actual CO2 emissions
