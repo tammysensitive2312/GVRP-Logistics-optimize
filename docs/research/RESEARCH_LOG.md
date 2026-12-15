@@ -587,3 +587,93 @@ Promoted: STATE-CARBON-004 (VERIFIED, MODERATE, Solomon scope); STATE-CARBON-003
 PARTIALLY_VERIFIED (offline bundles); KI-036 opened (jsprit noise in metres vs VND costs).
 Next: road-network (vn instances) and heterogeneous-fleet runs; decide whether to set
 MAX_TRANSPORT_COSTS in cost units together with the KI-034 fix.
+
+## 2026-12-15 - Phase 4A: live-path M1 load-aware CO2 metrics in GVRP_Engine_API
+
+Context: Phase 4A implementation under supervisor delegation (no Entry API or DB changes).
+Change: Added additive fields to SolutionMetrics (emissionModel, totalCo2KgLoadAware, co2CostVndLoadAware) while keeping totalCo2Kg and co2CostVnd unchanged at M0 byte-for-byte. Added floating-point arc-form routeGramsArcForm(double[], double[]) in LoadDependentEmission, shared M1 parameter resolution (isM1Active, resolveDelta, forScaledCapacity, forRawCapacity) in LoadDependentEmissionWiring, and 4-arg SolutionMetricsCalculator.calculate(..., config) wired from both OptimizationService single-objective and Pareto loops (3-arg signature kept for M0 compatibility; one extra aggregate M1 log line added without order/customer data).
+Entry API finding (VERIFIED statically): SolutionConverter builds the callback map without the new fields; GVRP_Entry_API WebConfig.objectMapper() constructs new ObjectMapper() directly (default FAIL_ON_UNKNOWN_PROPERTIES=true) and EngineCallbackRequest.* DTOs do not annotate @JsonIgnoreProperties(ignoreUnknown=true), so unknown callback JSON keys would be rejected. Keeping SolutionConverter unchanged preserves callback compatibility.
+Verify: LoadAwareMetricsTest (6), LoadDependentEmissionTest (3), LoadEmissionProductionWiringTest (2), LoadEmissionSolverIntegrationTest (4), SolutionMetricsCalculatorTest (1) -> 16 run, 0 failures, 0 errors, 0 skipped; MeasuredLawsTest -> 25 run, 0 failures, 0 errors, 0 skipped.
+Artifact: docs/research/observations/OBJ-003-load-dependent-emission-core-2026-12-15.md (Section 7).
+Promoted: nothing to PROJECT_STATE.md or KNOWN_ISSUES.md (wording proposed in Phase 4A handoff).
+
+## 2026-12-15 - Phase 4B: standalone OR-Tools baseline and exact M1 runner (smoke-tested)
+
+Context: Phase 4B implementation (agy under Claude supervision) to provide an independent solver
+baseline (ORT_M0, distance-only) and an independent exact M1 implementation via the OBJ-003
+q*A identity using Google OR-Tools (com.google.ortools:ortools-java:9.12.4544) in a new standalone
+Maven project GVRP_Benchmark/ortools-runner/ (built offline with -o; GVRP_Engine_API untouched).
+Question: Can OR-Tools Routing express M1 exactly via RoutingDimension.setCumulVarSoftUpperBound
+on a zero-slack Distance dimension, and do integer-scaled OR-Tools objectives match gvrp_eval
+within analytical rounding bounds?
+Observation:
+- Diagnostic finding (VERIFIED): OR-Tools 9.12.4544 RoutingModel fails immediately (ROUTING_FAIL)
+  whenever any single-arc cost exceeds Integer.MAX_VALUE (2,147,483,647; succeeds at 2,147,480,000,
+  fails at 2,147,490,000), even with softUpperBound coeff=0 and GLS disabled. At S=1000 (metres)
+  and K=1000 (cArc=306,600 for delta=0.124), single-arc costs reach 3.103e10 on Solomon and all 3
+  ORT_M1 smoke runs returned no solution.
+- Scaling adjustment (VERIFIED): Keeping S=1000 (round distance, ceil travel time for exact-double
+  feasibility) and setting default K=20 (--coeff-scale-k) keeps 20*350*(1-delta) exact integer for
+  all 3-decimal DESNZ deltas, caps max single-arc cost at 708,491,000 (33.0% of INT32_MAX at delta=0),
+  and keeps int64 total objective ~1e10-1e12 << Long.MAX_VALUE. Both limits are enforced at runtime.
+- Smoke test (VERIFIED, C101, R201, RC201; delta=0.124, time_limit_s=10, K=20, GLS): all 6 runs
+  returned ROUTING_SUCCESS, 100/100 served, feasible=True in gvrp_eval, CSV-vs-eval max rel diff
+  1.311e-12 (<< 1e-6), exact integer objective self-check passed, and objective-vs-eval diffs were
+  well within tight rounding bounds (ORT_M0 max 0.000643 km <= 0.055000 km; ORT_M1 max 0.026091 kg
+  <= 0.273524 kg). Numbers (Dist km / EM1 kg): C101 M0 828.9369 / 284.7886, M1 828.9369 / 284.7886;
+  R201 M0 1160.9205 / 366.6041, M1 1180.3483 / 371.8544; RC201 M0 1290.1676 / 409.0342,
+  M1 1299.0042 / 411.4911.
+- Batch tooling ready: run_ortools.ps1 (all 56 Solomon instances) and ortools_compare.py
+  (gvrp_eval verification, rounding bounds, paired stats, 4-way jsprit 2k/10k vs OR-Tools table,
+  fig5_ortools.png/pdf).
+Interpretation: The q*A soft-upper-bound formulation is solver-independent and exact in OR-Tools
+once single-arc costs respect the int32 ceiling (K=20). At a tight 10 s cap on 2-series instances,
+ORT_M1 trails ORT_M0 slightly on distance/CO2 (while showing lower CO2/km load intensity -0.237% on
+R201 and -0.084% on RC201), reflecting GLS throughput overhead from soft cumul bounds; full 56-instance
+results at longer time budget remain to be run by the supervisor.
+Next: supervisor runs run_ortools.ps1 outside the sandbox on all 56 Solomon instances and runs
+ortools_compare.py into GVRP_Benchmark/results/load-emission-2026-12-15/.
+
+## 2026-12-15 - Phase 4C: Vietnam road-network M1 vs M0 pipeline (smoke-tested)
+
+Context: Phase 4C implementation (agy under Claude supervision) to prepare coordinate-free
+real-road Hanoi M1 vs M0 evaluation without DB access or customer-coordinate exposure (AGENTS.md s15).
+Files added (test/benchmark scope; production code and existing tests untouched):
+- RoadMatrixBuilder.java + RoadMatrixBuilderTest.java (test scope): loads cached GraphHopper car+CH
+  graph (.cache/routing-graph, load-only; never imports), strips all lat/lon/lng keys, fails loudly
+  with pair indices (i -> j) and no coordinates on unroutable pairs, writes distance_m, time_s, and
+  matrix_provenance.
+- VnRoadEmissionExperiment.java + VnRoadEmissionExperimentTest.java + GVRP_Engine_API/run_vn.ps1:
+  rejects coordinate-bearing instances, maps heterogeneous fleets and shift/window/distance limits
+  against OptimizationService/GreenVRPCostCalculator, reuses LoadDependentEmission and
+  LoadDependentEmissionWiring, outputs gvrp_eval bundles (carrying matrices + per-type e_ref and
+  delta), route sets, and results.csv with # mapping header comments.
+- GVRP_Benchmark/results/load-emission-2026-12-15/vn_analyze.py: re-evaluates route sets with
+  gvrp_eval, verifies leg-vs-matrix and Java-vs-Python parity (distance, EM0, EM1, money), applies
+  service-parity exclusion for unserved/infeasible pairs, and outputs vn_summary.json, vn_summary.md,
+  and fig6_vn.png/pdf.
+Verification (VERIFIED):
+- RoadMatrixBuilderTest: 2 run, 0 failures, 0 errors, 0 skipped (6 public Hanoi landmarks: 30
+  off-diagonal pairs in [1845.4, 7056.1] m, mean 3530.5 m; time_s in [132, 508] s; unroutable pair
+  failed loudly with indices and no coordinates; properties mtime unchanged).
+- VnRoadEmissionExperimentTest: 2 run, 0 failures, 0 errors, 0 skipped.
+- Regression subset (RoadMatrixBuilderTest, VnRoadEmissionExperimentTest, LoadDependentEmissionTest,
+  LoadEmissionProductionWiringTest, LoadEmissionSolverIntegrationTest, LoadAwareMetricsTest,
+  MeasuredLawsTest): 44 run, 0 failures, 0 errors, 0 skipped.
+- 5-order synthetic Hanoi smoke test (mixed 5t-truck + 1t-van fleet, lambdas {1, 1000}, seed 1,
+  200 iterations, run via run_vn.ps1 and analyzed by vn_analyze.py): 4 runs, all feasible, 5/5 served,
+  0 leg-matrix mismatches, 0 loud warnings, max Java-vs-Python rel diff = (dist: 2.125e-11,
+  em0: 5.315e-11, em1: 8.317e-11, money: 3.325e-13). At lambda=1 M0 and M1 matched (1 route,
+  17.962 km, EM1 6.031 kg, 602,972.71 VND); at lambda=1000 M1 used 2 routes vs M0 3 routes
+  (EM1 5.706 vs 5.867 kg, -2.736%; money 857,665 vs 1,122,220 VND, -23.574%).
+Next: supervisor builds coordinate-free real Hanoi instances outside repo with RoadMatrixBuilder,
+runs full batch via GVRP_Engine_API/run_vn.ps1, and runs vn_analyze.py.
+
+## 2026-12-15 - Phase 4D: consolidated Phase 4 results (OR-Tools 56-instance batch, Hanoi road batch, live metrics)
+
+Context: Phase 4D documentation under supervisor delegation (no solvers or Maven run; PROJECT_STATE.md, KNOWN_ISSUES.md, and TOM_TAT_VI.md left untouched for the supervisor).
+Findings documented (VERIFIED within tested scope):
+- Phase 4B OR-Tools (56 Solomon instances, delta=0.124, 60 s GLS/solve, K=20 due to int32 single-arc limit 2,147,483,647; PARALLEL_CHEAPEST_INSERTION fallback on 7 tight-window instances R101/R102/R103/R105/R106/RC101/RC105): all 224 runs feasible, 100/100 served, 0 rounding-bound violations against gvrp_eval (max rel diff 2.184e-12). Cold ORT_M1 trails ORT_M0 (+0.214% EM1 CO2, 22/21/13) due to 60 s under-convergence. Warm-started ORT_M1_WS vs ORT_M0 shows -0.366% (p=7.276e-12), but most of that is the extra 60 s of GLS (equal-budget control ORT_M0_WS vs ORT_M0 = -0.351%). Under the PRIMARY equal-budget comparison (ORT_M1_WS vs ORT_M0_WS), CO2/km drops -0.255% (p=6.68e-08) while distance rises +0.246% (p=0.000116), leaving overall EM1 CO2 at -0.011% (95% CI [-0.215%, +0.194%], 24/14/18, sign p=0.1433) - not distinguishable from zero.
+- Phase 4C Hanoi road network (8 branch-1000 instances n=100/200, GraphHopper car/CH Vietnam OSM 2025-12-13, coordinate-free, max_duration_h=null with 06:00-22:00 shift deviation, 5,000 iterations, seeds 1..5): all 400 runs feasible, 200/200 pairs at 100% service parity, Java-vs-Python parity <= 1.229e-11. Seed-level paired means are dominated by fleet-size and type-mix jumps (trucks lambda 1: +0.226%, lambda 100: -0.235%, lambda 1000: -0.104%; mixed lambda 1: +0.836%, lambda 1000: -0.864%). Supervisor extra checks (VERIFIED): best-of-5 EM1 CO2 for trucks is +0.503% (4/4) at lambda=1, -0.720% (5/3) at lambda=100, and -0.608% (8/0, exact sign p=0.0078) at lambda=1000 (mixed: +1.377% at lambda=1, +0.339% at lambda=1000); trucks per-instance mean CO2/km intensity is -0.016% (3/5), -0.215% (8/0), -0.044% (6/2) for lambda=1/100/1000; trucks mean depot-departure load factor 0.459, mean 22.9 stops/route.
+- Phase 4A live-path metrics: SolutionMetrics additive M1 fields (emissionModel, totalCo2KgLoadAware, co2CostVndLoadAware) cross-checked via arc-form LoadDependentEmission.routeGramsArcForm; callbacks kept unchanged because GVRP_Entry_API WebConfig.objectMapper() uses strict FAIL_ON_UNKNOWN_PROPERTIES=true.
+Artifacts updated: docs/research/observations/EXP-LOAD-EMISSION-2026-12-15.md (Sections 7 addendum, 8, 9, 10), GVRP_Benchmark/results/load-emission-2026-12-15/README.md (Sections 7, 8), docs/research/RESEARCH_LOG.md.

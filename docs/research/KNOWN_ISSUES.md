@@ -2476,7 +2476,91 @@ reverify_when:
 
 ---
 
-# 39. Promotion Rule
+# 39. KI-037 — Entry Callback Deserialisation Rejects Unknown Fields
+
+```yaml
+id: KI-037
+title: Entry Callback Deserialisation Rejects Unknown Fields
+
+category:
+  - ENGINEERING
+  - INTEGRATION
+
+historical_claim: >
+  GVRP_Entry_API declares its own ObjectMapper bean (config/WebConfig.java,
+  objectMapper()) built with new ObjectMapper(), which keeps Jackson's
+  default FAIL_ON_UNKNOWN_PROPERTIES = true and replaces Spring Boot's
+  auto-configured mapper (whose default is false). The engine callback DTOs
+  in dto/request/EngineCallbackRequest.java (CompletionCallback,
+  SolutionData, RouteData, StopData, ...) carry no
+  @JsonIgnoreProperties(ignoreUnknown = true). Any new key the Engine adds
+  to a completion callback (SolutionConverter payload) is therefore
+  expected to fail deserialisation with a 4xx, and CallbackService moves
+  4xx callbacks to poison/.
+
+status: OPEN
+
+evidence_strength: MODERATE
+
+first_observed:
+  revision: "5162461 + Phase 4A working tree"
+  date: 2026-12-15
+
+last_verified:
+  revision: "5162461 + Phase 4A working tree"
+  date: 2026-12-15
+
+evidence:
+  source:
+    - "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/config/WebConfig.java objectMapper()"
+    - "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/dto/request/EngineCallbackRequest.java (imports JsonIgnoreProperties, applies it nowhere)"
+    - "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/service/CallbackService.java (4xx -> poison/)"
+  tests: []
+  experiments: []
+  runtime: []
+  issues: []
+  documentation:
+    - "Found by agy during Phase 4A (static reading), checked by the supervisor 2026-12-15"
+
+scope:
+  modules:
+    - GVRP_Entry_API
+    - GVRP_Engine_API
+  configurations:
+    - any Engine change that adds fields to callback payloads
+
+impact: >
+  Engine and Entry must be released in lockstep for any callback schema
+  addition; otherwise completed jobs are lost to poison/. This is why the
+  Phase 4A load-aware CO2 fields are kept out of the callback for now.
+
+root_cause: >
+  Custom ObjectMapper bean overrides Spring Boot's lenient default.
+  Not verified at runtime (no request was sent); the conclusion follows from
+  Jackson's documented default and the bean definition.
+
+mitigation_or_fix: >
+  Not applied. Options: add @JsonIgnoreProperties(ignoreUnknown = true) to
+  the callback DTOs, or configure the ObjectMapper bean with
+  FAIL_ON_UNKNOWN_PROPERTIES = false; add a contract test that posts a
+  callback with an extra field. Then expose totalCo2KgLoadAware in the
+  callback.
+
+regression_protection:
+  tests: []
+  guards: []
+
+limitations:
+  - Static evidence only.
+
+reverify_when:
+  - WebConfig or EngineCallbackRequest changes
+  - the callback payload schema changes
+```
+
+---
+
+# 40. Promotion Rule
 
 An issue must not move to `OPEN` merely because:
 
@@ -2501,7 +2585,7 @@ OPEN
 
 ---
 
-# 40. Fix Rule
+# 41. Fix Rule
 
 Do not classify an issue as `FIXED` merely because a patch exists.
 
@@ -2523,7 +2607,7 @@ The verification scope must be recorded.
 
 ---
 
-# 41. Evidence Scope Rule
+# 42. Evidence Scope Rule
 
 A fix verified on:
 
@@ -2553,7 +2637,7 @@ Always retain the scope of evidence.
 
 ---
 
-# 42. Issue vs Project State
+# 43. Issue vs Project State
 
 Use `KNOWN_ISSUES.md` to answer:
 
@@ -2577,7 +2661,7 @@ The historical issue can remain even after the current state becomes verified as
 
 ---
 
-# 43. Maintenance Rule
+# 44. Maintenance Rule
 
 When investigating an issue:
 

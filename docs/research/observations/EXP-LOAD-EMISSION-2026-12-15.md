@@ -178,3 +178,132 @@ Reading:
 
 - **Engineering & Evaluator Parity (`VERIFIED`):** All `1,640` route sets across `E1`, `E1s`, and `E2` are feasible, serve `100/100` orders, and reproduce Java `distance_km`, `co2_em0_kg`, and `co2_em1_kg` in Python `gvrp_eval` within `2.2e-12` relative difference.
 - **Scientific Effectiveness (`VERIFIED` within tested Solomon scope; small effect size):** At $\delta = 0.124$, `M1_CO2` reduces independently evaluated `EM1` CO2 by **`-0.644%`** (95% CI `[-0.994%, -0.294%]`, sign $p = 0.00054$) across 56 instance means and **`-0.355%`** (95% CI `[-0.627%, -0.082%]`, sign $p = 0.00145$) under best-of-5-seeds, with **`-0.322%`** pure load-ordering emission-intensity gain ($p = 3.10 \times 10^{-7}$). The true load-reordering effect is **modest (< 1%)** because $\delta = 0.124$ is a gentle slope and tight time windows restrict stop permutations. Under realistic carbon pricing ($\lambda = 1$, $P = 150{,}000\text{ VND/t}$) alongside $c_{\mathrm{km}} = 5000\text{ VND/km}$, load-dependent CO2 pricing (`0.26%` of fuel cost) is too small to meaningfully alter routes; measurable load-reordering emerges only when $\lambda \ge 300\text{–}1000$ or $\delta \ge 0.20$.
+
+### Phase 4 Addendum (2026-12-15)
+
+- **Independent solver — OR-Tools (§8, `VERIFIED` within 56-instance Solomon scope at 60 s/solve):** The $q_k A_k$ `M1` formulation is exact and solver-independent (`224/224` runs feasible, `100/100` served, `0` rounding-bound violations against `gvrp_eval`). Under the primary equal-budget controlled comparison (`ORT_M1_WS` vs `ORT_M0_WS`, 60 s warm-started GLS from `ORT_M0`), `M1` lowers `CO2/km` intensity by `-0.255%` (95% CI `[-0.348%, -0.161%]`, sign $p = 6.68 \times 10^{-8}$), but a `+0.246%` distance increase offsets it, leaving overall `EM1` CO2 change at **`-0.011%`** (95% CI `[-0.215%, +0.194%]`, `24 / 14 / 18`, sign $p = 0.1433$) — not distinguishable from zero.
+- **Hanoi road network (§9, `VERIFIED` within 8-instance branch-1000 scope with horizon deviation):** Across `400` runs (`200/200` 100%-served pairs, Java-vs-Python parity $\le 1.23 \times 10^{-11}$), discrete fleet-size jumps (and type-mix switches in `mixed`) dominate seed-level paired variance. At the real carbon price $\lambda = 1$, `M1` produces no measurable reduction (`trucks +0.226%`, `mixed +0.836%` paired; `+0.503%` and `+1.377%` best-of-5). At $\lambda = 1000$ on `trucks`, seed-level pairs remain noisy (`-0.104%`, 95% CI `[-0.754%, +0.547%]`), while supervisor best-of-5 shows a consistent `-0.608%` gain (`8 / 0`, sign $p = 0.0078$).
+- **Live-path reporting (§10, `VERIFIED` statically and by unit/integration tests):** Additive `SolutionMetrics` fields expose independent arc-form `M1` CO2 on the live engine path without altering `totalCo2Kg`/`co2CostVnd` (`M0`) or breaking `GVRP_Entry_API` strict callback deserialization.
+
+---
+
+## 8. Independent Solver: OR-Tools (Phase 4B) (`VERIFIED` within tested scope)
+
+Artifact directory: `GVRP_Benchmark/ortools-runner/` (standalone Java 21 Maven project using `com.google.ortools:ortools-java:9.12.4544`, built offline; `GVRP_Engine_API` untouched). Analyzer: [`ortools_compare.py`](../../../GVRP_Benchmark/results/load-emission-2026-12-15/ortools_compare.py) (`ortools_summary.{md,json}`, `fig5_ortools.{png,pdf}`).
+
+### 8.1 Exact `M1` Formulation, Integer Scaling (`K = 20`), and Fallback Rule (`VERIFIED`)
+
+1. **Exact `M1` via distance-dimension soft upper bounds:** Using the same Solomon mapping (`1 unit = 1 km`, `e_ref = 350.0 g/km`, `delta = 0.124`, `P = 150,000 VND/t`, finite fleet, mandatory customers with no disjunctions, `60 s` single-threaded GLS per solve) and reusing the frozen `GVRP_Engine_API/target/exp/e1/bundles/`, delivery-only `EM1` CO2 is:
+   $$E_r = \frac{e_{\text{empty}} D_r}{1000} + \frac{s}{1000}\sum_k q_k A_k$$
+   In `SolomonOrToolsRunner`, `ORT_M1` expresses this **exactly without custom search code** by setting arc cost to $\mathrm{round}(K \cdot e_{\text{empty}})\cdot \hat{d}_{ij}$ (where $\hat{d}_{ij} = \mathrm{round}(1000 \cdot d_{ij})$ is integer metres, $S = 1000$), adding a zero-slack `"Distance"` dimension (`fix_start_cumul_to_zero = true`) with transit $\hat{d}_{ij}$, and calling `RoutingDimension.setCumulVarSoftUpperBound(index, 0, round(K * s * q_k))` at every customer $k$. Travel-time transits use $\hat{\tau}_{ij} = \lceil 1000 \cdot t_{ij} \rceil$ with exact integer-ms service times and windows, guaranteeing that every integer-feasible route is feasible under exact double simulation in `gvrp_eval`.
+2. **Int32 single-arc limit and `K = 20`:** Empirical probing on `ortools-java:9.12.4544` showed that `RoutingModel` fails immediately (`ROUTING_FAIL`) whenever any single-arc cost exceeds `Integer.MAX_VALUE` (`2,147,483,647`; succeeds at `2,147,480,000`, fails at `2,147,490,000`), even with soft upper bounds and GLS disabled. Across the 56 Solomon instances (`max_dist_m = 101,213 m`), `K = 1000` gave `round(1000 * 306.6) = 306,600` and single-arc costs up to `3.103e10` (~14.5× `INT32_MAX`), failing on `C101`, `R201`, and `RC201`. Setting `K = 20` keeps `20 * 350 * (1 - delta)` an **exact integer** for all 3-decimal DESNZ deltas (`6531, 6132, 5621, 5278`), caps single-arc cost at `7,000 * 101,213 = 708,491,000` (`33.0%` of `INT32_MAX` at `delta = 0`; `28.9%` at `delta = 0.124`), and keeps total `int64` objectives at `~10^{10}–10^{12} << Long.MAX_VALUE` (`9.22e18`), with both bounds enforced at runtime.
+3. **First-solution fallback rule:** Under finite fleet and mandatory customers, default `PATH_CHEAPEST_ARC` hit `ROUTING_FAIL_TIMEOUT` within `60 s` on 7 tight-window instances (`R101`, `R102`, `R103`, `R105`, `R106`, `RC101`, `RC105`) for both cold arms. `PARALLEL_CHEAPEST_INSERTION` solved all 7 (`14/14` runs). The paired parity rule requires both cold arms (`ORT_M0` and `ORT_M1`) of an instance to use the same strategy (`49` `PATH_CHEAPEST_ARC` + `7` `PARALLEL_CHEAPEST_INSERTION` = `56` included pairs, `0` excluded).
+4. **Independent `gvrp_eval` & objective rounding-bound verification (`224/224` runs):** Across all `224` runs (`56` instances × `4` arms), `all_feasible = True`, `all_100pct_served = True`, `count_mismatches = 0`, `diff > 1e-6 = 0` (max rel diff: `distance_km = 8.429e-13`, `co2_em0 = 1.777e-12`, `co2_em1 = 2.184e-12`), and **`obj_bound_exceeded_count = 0`** (every OR-Tools objective matched `gvrp_eval` within its derived analytical rounding bound):
+   - `ORT_M0`: max `|obj/S - dist| = 0.007715 km <= 0.060000 km`
+   - `ORT_M1`: max `|obj/(K*1e6) - em1| = 0.070696 kg <= 0.298548 kg`
+   - `ORT_M0_WS`: max `|obj/S - dist| = 0.007715 km <= 0.060000 km`
+   - `ORT_M1_WS`: max `|obj/(K*1e6) - em1| = 0.070696 kg <= 0.328989 kg`
+
+### 8.2 Four-Arm Design: Cold Start, Warm Start, and Equal-Budget Control (`VERIFIED`)
+
+Four arms (`60 s` GLS each) isolate the `M1` objective from search under-convergence and search-budget differences:
+
+1. **Cold `ORT_M1` vs `ORT_M0` (`n = 56`):** Cold `ORT_M1` averages **`+0.214%`** `EM1` CO2 relative to `ORT_M0` (`SD = 1.171%`, 95% $t$-CI `[-0.100%, +0.527%]`, `22` better / `21` worse / `13` equal, sign $p = 1$; `dDistance = +0.614%`, `dRoutes = +0.232`, `dLoadIntensity = -0.395%`; across the 49 `PATH_CHEAPEST_ARC` pairs: `+0.247%`, `18 / 18 / 13`, `R2 +0.33%`, `RC2 +0.82%`). Because every `ORT_M0` route set is feasible for `ORT_M1`, a worse `ORT_M1` objective proves 60 s search under-convergence (`PATH_CHEAPEST_ARC` constructs from `e_empty` arc costs only, and soft cumul penalties are not arc costs, so GLS arc penalties guide the search less effectively).
+2. **`ORT_M1_WS` (warm-started from `ORT_M0`):** Loads the complete `60 s` `ORT_M0` route set via `routing.readAssignmentFromRoutes(routes, true)` and runs `60 s` of GLS under `M1` (`120 s` total budget; no silent cold fallback). All `56/56` runs passed monotonicity and rounding-bound guarantees (`0` violations); `ORT_M1_WS` improved `38` / left `18` unchanged / regressed `0` over `ws_objective`, with mean improvement `+0.3664%` (`+1.296605 kg`).
+3. **`ORT_M0_WS` (equal-budget control):** Loads the exact same `60 s` `ORT_M0` route set and runs `60 s` of GLS under `M0` (`120 s` total budget; `0` violations). Over `ws_objective`, `ORT_M0_WS` improved `34` / left `22` unchanged / regressed `0` (`+0.3955%` / `+4.663286 km`). Compared against `ORT_M0` (`n = 56`), `ORT_M0_WS` reduces `EM1` CO2 by **`-0.351%`** (`SD = 0.832%`, 95% CI `[-0.574%, -0.128%]`, `31 / 3 / 22`, sign $p = 7.66 \times 10^{-7}$; `dDistance = -0.396%`, `dRoutes = -0.071`, `dLoadIntensity = +0.045%`). Thus `ORT_M1_WS` vs `ORT_M0_WS` is the **primary** equal-budget comparison.
+
+### 8.3 Primary Equal-Budget Result (`ORT_M1_WS` vs `ORT_M0_WS`) and Confounded vs-Cold Result (`VERIFIED`)
+
+**Primary — `ORT_M1_WS` vs `ORT_M0_WS` (equal `120 s` budget, `ortools_summary.md` §2a):**
+
+| Class | n | $\Delta\mathrm{CO}_2$ `EM1` Mean (%) | SD (%) | 95% $t$-CI (%) | Better / Worse / Eq | Sign $p$ | $\Delta\mathrm{Dist}$ Mean (%) | $\Delta\mathrm{Routes}$ Mean | $\Delta\mathrm{LoadInt}$ Mean (%) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `C1` | 9 | `-0.509%` | `1.049%` | `[-1.315%, +0.298%]` | `3 / 0 / 6` | `0.25` | `-0.313%` | `+0.000` | `-0.197%` |
+| `C2` | 8 | `+0.000%` | `0.000%` | `[+0.000%, +0.000%]` | `0 / 0 / 8` | `1` | `+0.000%` | `+0.000` | `+0.000%` |
+| `R1` | 12 | `-0.158%` | `0.458%` | `[-0.449%, +0.134%]` | `9 / 2 / 1` | `0.06543` | `+0.166%` | `+0.083` | `-0.323%` |
+| `R2` | 11 | `-0.026%` | `0.550%` | `[-0.395%, +0.343%]` | `5 / 5 / 1` | `1` | `+0.221%` | `+0.182` | `-0.247%` |
+| `RC1` | 8 | `+0.389%` | `1.108%` | `[-0.537%, +1.316%]` | `4 / 3 / 1` | `1` | `+0.726%` | `+0.500` | `-0.332%` |
+| `RC2` | 8 | `+0.380%` | `0.783%` | `[-0.275%, +1.034%]` | `3 / 4 / 1` | `1` | `+0.793%` | `+0.375` | `-0.407%` |
+| **`ALL`** | **56** | **`-0.011%`** | **`0.763%`** | **`[-0.215%, +0.194%]`** | **`24 / 14 / 18`** | **`0.1433`** | **`+0.246%`** | **`+0.179`** | **`-0.255%`** |
+
+- Across `ALL` (`n = 56`), `ORT_M1_WS` vs `ORT_M0_WS` lowers `CO2/km` load intensity by **`-0.255%`** (95% CI `[-0.348%, -0.161%]`, `35 / 3 / 18`, sign $p = 6.68 \times 10^{-8}$), but incurs `+0.246%` longer distance (95% CI `[+0.023%, +0.468%]`, `7 / 31 / 18`, sign $p = 0.000116$) and `+0.179` extra routes, yielding a net `EM1` CO2 difference of `-0.011%` (not distinguishable from zero).
+- **Inflated vs-cold number (`ORT_M1_WS` vs `ORT_M0`, `ortools_summary.md` §2b):** Comparing `120 s` `ORT_M1_WS` against `60 s` `ORT_M0` reports **`-0.366%`** `EM1` CO2 (`SD = 0.627%`, 95% CI `[-0.534%, -0.199%]`, `38 / 0 / 18`, sign $p = 7.276 \times 10^{-12}$, `dDistance = -0.157%`, `dRoutes = +0.107`, `dLoadIntensity = -0.210%`; per class: `C1 -0.509%`, `C2 -0.017%`, `R1 -0.339%`, `R2 -0.421%`, `RC1 -0.769%`, `RC2 -0.119%`). Nearly all of that `-0.366%` drop comes from the extra `60 s` of GLS search (`ORT_M0_WS` vs `ORT_M0` achieves `-0.351%` under the `M0` objective alone).
+
+### 8.4 Comparison with `jsprit` (`2k` and `10k` Long Search) (`VERIFIED`)
+
+Summary means from `ortools_summary.md` §3 (CO2 in kg `EM1`, distance in km):
+
+| Scope | n | `jsprit 2k` M0/M1 (mean5) CO2 | `jsprit 10k` M0/M1 (mean5) CO2 | `ORT_M0` / `ORT_M1` CO2 | `ORT_M0_WS` / `ORT_M1_WS` CO2 | `ORT_M0_WS` / `ORT_M1_WS` Dist |
+|---|---:|---:|---:|---:|---:|---:|
+| `ALL` | 56 | `330.541 / 328.677` | n/a | `330.792 / 331.431` | `329.442 / 329.496` | `994.143 / 997.089` |
+| `ALL_2series` | 27 | `277.684 / 274.386` | `273.205 / 271.914` | `273.711 / 274.807` | `272.710 / 273.111` | `838.699 / 842.091` |
+
+`jsprit` at `10,000` iterations reduces `EM1` CO2 by `-0.422%` on `2`-series instances (§6a), whereas OR-Tools at an equal `60 s` warm-started budget shows `-0.011%` across all 56 instances (`-0.026%` on `R2`, `+0.380%` on `RC2`). This is an honest cross-solver difference: OR-Tools and `jsprit` are different solvers with different search budgets and move operators (in OR-Tools, soft cumul penalties are not arc costs, which weakens GLS search relative to `M0` distance-only search). Both solvers independently agree that `M1` lowers `CO2/km` load intensity by ~`0.26–0.30%` (`-0.255%` OR-Tools equal-budget across all 56; `-0.296%` `jsprit 10k` across 27 `2`-series), while the equal-budget OR-Tools net `EM1` CO2 effect is not distinguishable from zero.
+
+---
+
+## 9. Hanoi Road Network (Phase 4C) (`VERIFIED` within tested scope, noting horizon deviation)
+
+### 9.1 Construction, Privacy, and Horizon Deviation (`VERIFIED`)
+
+- **Instances (`8` total):** Built from the committed `vn_n1000` instance (`vn_n1000_b1000_d21082026`, branch `1000`, depot `1000`, corpus `data.sql` sha256 `874f1a67...f43d`). Order IDs were sorted ascending and sliced into non-overlapping/contiguous blocks: `n100` blocks `[0:100]`, `[100:200]`, `[200:300]`, `[300:400]` (`vn_hn_n100_b0..b3`) and `n200` blocks `[0:200]`, `[200:400]`, `[400:600]`, `[600:800]` (`vn_hn_n200_b0..b3`).
+- **Road matrices & privacy (`AGENTS.md §15`):** Real road `distance_m` and `time_s` matrices were computed by `RoadMatrixBuilder` using the engine's GraphHopper (`11.0`, profile `car`, CH enabled, Vietnam OSM `2025-12-13`, load-only). Customer coordinates were extracted by the supervisor and never left the supervisor's scratch area outside the repository; all committed artifacts (`vn_results.csv`, `vn_summary.{md,json}`, `fig6_vn.{png,pdf}`) and instance JSONs are coordinate-free.
+- **Fleets, budget, and arms:**
+  - `trucks`: homogeneous `truck_5t` (`id=9003`, capacity `5000`, `e_ref = 350.0 g/km`, `delta = 0.124`, `fixed = 500,000 VND`, `c_km = 5,000 VND/km`, `c_h = 4,000 VND/h`, `max_distance_km = 300`; count `25` for `n100`, `50` for `n200`), tested at $\lambda \in \{1, 100, 1000\}$.
+  - `mixed`: heterogeneous fleet (`truck_5t` `9003`: `e_ref = 350.0`, `delta = 0.124`; `van_ford_transit` `9006`: capacity `874`, `e_ref = 190.0`, `delta = 0.067` [`PARTIALLY_VERIFIED / EXTRAPOLATION`]; `motorbike_petrol` `9005`: capacity `200`, `e_ref = 105.0`, `delta = 0.0`; `motorbike_electric` `9004`: capacity `200`, `e_ref = 0.0`, `delta = 0.0`; counts `10` each for `n100`, `20` each for `n200`), tested at $\lambda \in \{1, 1000\}$.
+  - Budget: `jsprit` `5,000` iterations, `seeds 1..5`, `threads = 1` (`400` total runs across `16` bundles).
+- **Experiment deviation (`VERIFIED`):** `max_duration_h` was set to `null` for every vehicle type with shift `06:00–22:00` (`21600–79200 s`) so that every order is feasible (production hard-codes shift start `08:00` + `8 h` duration, which would make orders with time windows ending after `16:00` unservable for trucks).
+
+### 9.2 Verification and Paired Results (`VERIFIED`)
+
+- **Re-evaluation & parity (`vn_summary.md` §1–§2):** All `400` runs across `16` bundles were re-evaluated with `gvrp_eval` (`infeasible_runs = 0`, `unassigned_runs = 0`, `count_mismatches = 0`, `leg_matrix_mismatches = 0`, `diff > 1e-6 = 0`, `leg_warnings = {}`). Max Java-vs-Python relative differences: `distance_km = 2.308e-12`, `co2_em0 = 1.099e-11`, `co2_em1 = 1.229e-11`, `money_cost_vnd = 1.673e-13`. All `200 / 200` `(instance, fleet, lambda, seed)` pairs achieved `100%` service parity (`0` excluded).
+
+**Paired `M1` vs `M0` per `(fleet, lambda)` — overall by paired run (`vn_summary.md` §3):**
+
+| Fleet | $\lambda$ | Included / Total | $\Delta\mathrm{CO}_2$ `EM1` Mean (%) | SD (%) | 95% $t$-CI (%) | Better / Worse / Eq | Sign $p$ | $\Delta\mathrm{Money}$ Mean (%) | $\Delta\mathrm{Dist}$ Mean (%) | $\Delta\mathrm{Vehicles}$ Mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `mixed` | 1 | `40 / 40` | `+0.836%` | `6.475%` | `[-1.235%, +2.907%]` | `22 / 18 / 0` | `0.6358` | `+0.118%` | `+0.305%` | `-0.600` |
+| `mixed` | 1000 | `40 / 40` | `-0.864%` | `4.015%` | `[-2.148%, +0.420%]` | `27 / 13 / 0` | `0.03848` | `-2.075%` | `-1.605%` | `-0.500` |
+| `trucks` | 1 | `40 / 40` | `+0.226%` | `2.968%` | `[-0.723%, +1.175%]` | `22 / 18 / 0` | `0.6358` | `-0.275%` | `+0.240%` | `-0.025` |
+| `trucks` | 100 | `40 / 40` | `-0.235%` | `3.372%` | `[-1.314%, +0.843%]` | `21 / 19 / 0` | `0.8746` | `+0.868%` | `-0.028%` | `+0.075` |
+| `trucks` | 1000 | `40 / 40` | `-0.104%` | `2.034%` | `[-0.754%, +0.547%]` | `23 / 17 / 0` | `0.4296` | `-0.155%` | `-0.060%` | `+0.000` |
+
+**Paired `M1` vs `M0` per `(fleet, lambda, n_orders)` (`vn_summary.md` §4):**
+
+| Fleet | $\lambda$ | `n_orders` | Included / Total | $\Delta\mathrm{CO}_2$ `EM1` Mean (%) | 95% $t$-CI (%) | Better / Worse / Eq | Sign $p$ | $\Delta\mathrm{Money}$ Mean (%) | $\Delta\mathrm{Dist}$ Mean (%) | $\Delta\mathrm{Vehicles}$ Mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `mixed` | 1 | 100 | `20 / 20` | `+0.055%` | `[-2.705%, +2.816%]` | `12 / 8 / 0` | `0.5034` | `+1.303%` | `+4.928%` | `+0.600` |
+| `mixed` | 1 | 200 | `20 / 20` | `+1.617%` | `[-1.692%, +4.926%]` | `10 / 10 / 0` | `1` | `-1.067%` | `-4.317%` | `-1.800` |
+| `mixed` | 1000 | 100 | `20 / 20` | `-1.465%` | `[-3.193%, +0.263%]` | `15 / 5 / 0` | `0.04139` | `-4.212%` | `-3.669%` | `-0.550` |
+| `mixed` | 1000 | 200 | `20 / 20` | `-0.262%` | `[-2.286%, +1.761%]` | `12 / 8 / 0` | `0.5034` | `+0.061%` | `+0.460%` | `-0.450` |
+| `trucks` | 1 | 100 | `20 / 20` | `+0.762%` | `[-0.510%, +2.033%]` | `10 / 10 / 0` | `1` | `-0.435%` | `+0.759%` | `-0.050` |
+| `trucks` | 1 | 200 | `20 / 20` | `-0.310%` | `[-1.797%, +1.178%]` | `12 / 8 / 0` | `0.5034` | `-0.115%` | `-0.279%` | `+0.000` |
+| `trucks` | 100 | 100 | `20 / 20` | `-0.051%` | `[-1.927%, +1.825%]` | `10 / 10 / 0` | `1` | `+0.917%` | `+0.210%` | `+0.050` |
+| `trucks` | 100 | 200 | `20 / 20` | `-0.419%` | `[-1.675%, +0.836%]` | `11 / 9 / 0` | `0.8238` | `+0.818%` | `-0.265%` | `+0.100` |
+| `trucks` | 1000 | 100 | `20 / 20` | `+0.583%` | `[-0.385%, +1.551%]` | `9 / 11 / 0` | `0.8238` | `-0.602%` | `+0.552%` | `-0.050` |
+| `trucks` | 1000 | 200 | `20 / 20` | `-0.790%` | `[-1.631%, +0.050%]` | `14 / 6 / 0` | `0.1153` | `+0.292%` | `-0.671%` | `+0.050` |
+
+### 9.3 Supervisor Extra Checks and Interpretation (`VERIFIED`)
+
+The supervisor's verification script (`VERIFIED`) resolved the seed-level noise via per-instance best-of-5 and intensity checks:
+
+- **Per-instance best-of-5 seeds, `M1` vs `M0` `EM1` CO2:**
+  - `trucks`, $\lambda = 1$: **`+0.503%`** (`4` better / `4` worse of `8` instances)
+  - `trucks`, $\lambda = 100$: **`-0.720%`** (`5` better / `3` worse)
+  - `trucks`, $\lambda = 1000$: **`-0.608%`** (**`8` better / `0` worse**, exact two-sided sign $p = 0.0078$)
+  - `mixed`, $\lambda = 1$: **`+1.377%`** (`2` better / `6` worse)
+  - `mixed`, $\lambda = 1000$: **`+0.339%`** (`4` better / `4` worse)
+- **Per-instance mean of seeds, `CO2/km` intensity `M1` vs `M0` (`trucks`):** `-0.016%` (`3/5`) at $\lambda = 1$, `-0.215%` (`8/0`) at $\lambda = 100$, and `-0.044%` (`6/2`) at $\lambda = 1000$. Mixed-fleet intensity is not comparable because the vehicle-type mix changes between arms.
+- **Hanoi `trucks` route characteristics:** Mean load factor at depot departure `0.459`, mean `22.9` stops per route.
+- **Interpretation:** Discrete fleet-size jumps (with `500,000 VND` fixed cost per truck, e.g., `dMoney` swings of $\pm 7\text{–}14\%$ on single-vehicle shifts in `vn_summary.md` §5) and vehicle-type switches in `mixed` (`dVehicles` up to $\pm 8\text{–}9$ vehicles) create seed-level search noise (`SD = 2.0–6.5%`) that masks `M1` in raw seed pairs. At the real carbon price $\lambda = 1$, there is no effect (`M1` carbon price spread is tiny relative to `500,000 VND/vehicle` and `5,000 VND/km`). At $\lambda = 1000$ on `trucks`, once best-of-5 filtering removes the weakest seeds, `M1` delivers a consistent gain of about `0.6%` (`-0.608%`, `8/0`, $p = 0.0078$); on `mixed` at $\lambda = 1000$, the seed-level `-0.864%` disappears under best-of-5 (`+0.339%`, `4/4`), showing that vehicle-type assignment noise rather than load-ordering drove the seed-level mean.
+
+---
+
+## 10. Live-Path Metrics (Phase 4A) (`VERIFIED`)
+
+Detailed implementation notes live in [`OBJ-003-load-dependent-emission-core-2026-12-15.md`](OBJ-003-load-dependent-emission-core-2026-12-15.md) §7. Summary:
+
+- **Additive `SolutionMetrics` fields:** Added `emissionModel` (`String`, `"M0"` or `"M1"`), `totalCo2KgLoadAware` (`Double`, `null` unless `M1` is active), and `co2CostVndLoadAware` (`Double`, `null` unless `M1` is active). Existing `totalCo2Kg` and `co2CostVnd` keep `M0` values byte-for-byte.
+- **Independent arc-form calculation & shared wiring:** `LoadDependentEmissionWiring` provides shared parameter resolution (`isM1Active`, `resolveDelta`, `forScaledCapacity`, `forRawCapacity`). `SolutionMetricsCalculator` preserves its 3-arg signature (`"M0"`, load-aware fields `null`) and adds a 4-arg overload `calculate(..., config)` wired from both `OptimizationService` single-objective and multi-objective loops, computing per-route `M1` CO2 via `LoadDependentEmission.routeGramsArcForm(double[], double[])` on unscaled order demands and exact matrix distances (plus one aggregate log line with no order/customer data).
+- **Why callbacks are unchanged (`VERIFIED` statically):** `SolutionConverter` does not emit the new `SolutionMetrics` fields because `GVRP_Entry_API`'s `WebConfig.objectMapper()` instantiates `new ObjectMapper()` directly (default `FAIL_ON_UNKNOWN_PROPERTIES = true`) and `EngineCallbackRequest.*` DTOs do not carry `@JsonIgnoreProperties(ignoreUnknown = true)`, so unknown callback JSON keys would be rejected.
+- **Verification:** `LoadAwareMetricsTest` (`6`), `LoadDependentEmissionTest` (`3`), `LoadEmissionProductionWiringTest` (`2`), `LoadEmissionSolverIntegrationTest` (`4`), and `SolutionMetricsCalculatorTest` (`1`) passed (`16/16`), alongside `MeasuredLawsTest` (`25/25`).

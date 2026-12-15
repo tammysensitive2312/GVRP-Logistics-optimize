@@ -640,15 +640,19 @@ evidence:
     - "GVRP_Benchmark/evaluator/tests (66 tests OK on 2026-12-15, incl. test_emission_em1.py)"
   experiments:
     - "docs/research/observations/EXP-LOAD-EMISSION-2026-12-15.md: 1,910 route sets of both arms re-evaluated by gvrp_eval; Java vs Python max relative difference 2.2e-12"
+    - "Phase 4 (same report, sections 8-9): 224 OR-Tools route sets and 400 Hanoi road-network route sets re-evaluated; max relative difference below 1.3e-11"
   runtime: []
   external: []
 
 scope_note: >
   Verified for offline instance bundles and route sets (Solomon-derived
-  bundles; earlier Entry exports in EVAL-E2/E4). The live Engine result path
-  still reports CO2 through SolutionMetricsCalculator (M0 only), so results
-  returned by the running system are not yet scored by the independent
-  evaluator. Supervisor review 2026-12-15.
+  bundles, OR-Tools route sets, Hanoi road-network bundles; earlier Entry
+  exports in EVAL-E2/E4). Since Phase 4A (2026-12-15) the live Engine path
+  also computes the load-aware CO2 (SolutionMetrics.totalCo2KgLoadAware,
+  arc form, only when M1 is active) next to the unchanged M0 totalCo2Kg,
+  but the completion callback and the Entry API still carry only M0
+  total_co2 (see KI-037), and live results are not scored by gvrp_eval.
+  Supervisor review 2026-12-15.
 
 scope:
   modules:
@@ -679,13 +683,20 @@ claim: >
   the order of deliveries matter for CO2 and lowers independently evaluated
   load-dependent CO2 versus the distance-only model M0 at equal service.
 
-status: VERIFIED
+status: PARTIALLY_VERIFIED
 evidence_strength: MODERATE
 
 verified_at: 2026-12-15
 
+status_note: >
+  Downgraded from VERIFIED on 2026-12-15 (Phase 4). The formulation is
+  verified exactly in two solvers, but the CO2 reduction is solver- and
+  budget-dependent: present for jsprit on loose-window Solomon instances,
+  not distinguishable from zero for OR-Tools at equal search budget or for
+  jsprit on Hanoi road instances at seed level. See contradictions.
+
 revision:
-  commit: "e6d2015 (core), 8c71e79 (evaluator, runner)"
+  commit: "e6d2015 (core), 8c71e79 (evaluator, runner), Phase 4 commit on the same branch (OR-Tools, Hanoi, live metrics)"
   branch: "claude/antigravity-gemini-cli-059012"
 
 evidence:
@@ -697,6 +708,8 @@ evidence:
     - "Full Engine suite 202 run, 0 failures (supervisor re-run 2026-12-15)"
   experiments:
     - "docs/research/observations/EXP-LOAD-EMISSION-2026-12-15.md (E1, sensitivity, E2, section 6a long search)"
+    - "Same report section 8: OR-Tools 9.12 exact M1 via distance-dimension soft upper bounds; objective equals gvrp_eval EM1 within the derived rounding bound on every run"
+    - "Same report section 9: 8 Hanoi road instances (n 100/200), trucks and mixed fleet, 400 runs"
   runtime: []
   external:
     - "UK DESNZ 2025 v1 HGV laden factors (LITERATURE.md section 5)"
@@ -718,7 +731,7 @@ scope:
     - homogeneous 5 t truck (id 9003 parameters), delivery-only routes
 
 limitations:
-  - Not verified on road-network matrices or heterogeneous fleets.
+  - Road network tested only on 8 Hanoi instances (n 100/200) with a relaxed shift (no 8 h cap); heterogeneous-fleet effect not significant.
   - Money cost stays load-independent; only CO2 depends on load.
   - Under the configured carbon price (150,000 VND/t, lambda = 1) the load
     term is about 0.26 % of fuel cost per km and does not change routes
@@ -728,12 +741,15 @@ limitations:
   - Vehicle-switch insertions use the old vehicle's arrival distances
     (OBJ-003 limitation 5).
 
-contradictions: []
+contradictions:
+  - "OR-Tools, 56 Solomon instances, equal budget (M1 and M0 both warm-started from the same M0 solution, 60 s each): EM1 CO2 -0.011 % (95 % CI -0.215 to +0.194 %), CO2/km -0.255 % offset by distance +0.246 %. The naive ORT_M1_WS vs ORT_M0 figure (-0.366 %) is inflated by 60 s of extra search."
+  - "Hanoi road network, 8 instances x 5 seeds: no (fleet, lambda) cell has a seed-level mean significantly different from zero (best: mixed lambda 1000 -0.86 %, CI crosses 0). Per-instance best-of-5 with trucks at lambda 1000: -0.61 %, 8 of 8 instances better (sign p 0.0078); at lambda 1 (real carbon price) no effect."
 
 reverify_when:
   - emission package or OptimizationService M1 wiring changes
   - delta values or emission factors change
-  - road-network or heterogeneous-fleet experiments are run
+  - larger road-network or heterogeneous-fleet experiments are run
+  - KI-036 (jsprit noise scale) is fixed
 ```
 
 ---
