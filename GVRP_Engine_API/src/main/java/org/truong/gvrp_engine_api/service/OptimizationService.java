@@ -25,6 +25,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.truong.gvrp_engine_api.distance_matrix.*;
+import org.truong.gvrp_engine_api.emission.LoadDependentEmission;
+import org.truong.gvrp_engine_api.emission.LoadDependentEmissionWiring;
 import org.truong.gvrp_engine_api.model.*;
 import org.truong.gvrp_engine_api.clustering.ClusterMergeService;
 import org.truong.gvrp_engine_api.clustering.KMeansClusterer;
@@ -325,7 +327,8 @@ public class OptimizationService {
         SolutionMetrics metrics = SolutionMetricsCalculator.calculate(
                 bestSolution,
                 context,
-                matrix
+                matrix,
+                config
         );
 
         // Create solution candidate
@@ -420,7 +423,8 @@ public class OptimizationService {
             SolutionMetrics metrics = SolutionMetricsCalculator.calculate(
                     bestSolution,
                     context,
-                    matrix
+                    matrix,
+                    presetConfig
             );
 
             candidates.add(new SolutionCandidate(
@@ -531,12 +535,19 @@ public class OptimizationService {
         log.info("Cost weight: {}, CO2 weight: {}", costWeight, co2Weight);
 
         // 1. Add Vehicles with GREEN cost
+        boolean useM1 = LoadDependentEmissionWiring.isM1Active(config);
         for (var vehicleDTO : context.vehicleDTOs().values()) {
-            VehicleTypeImpl greenVehicleType = GreenVRPCostCalculator.buildGreenVehicleType(
-                    context.vehicleTypeDTOs().get(vehicleDTO.getVehicleTypeId()),
-                    costWeight,
-                    co2Weight
-            );
+            VehicleType vehicleTypeDTO = context.vehicleTypeDTOs().get(vehicleDTO.getVehicleTypeId());
+            VehicleTypeImpl greenVehicleType = useM1
+                    ? GreenVRPCostCalculator.buildGreenVehicleType(
+                            vehicleTypeDTO,
+                            costWeight,
+                            co2Weight,
+                            LoadDependentEmissionWiring.forScaledCapacity(vehicleTypeDTO, config).eEmpty())
+                    : GreenVRPCostCalculator.buildGreenVehicleType(
+                            vehicleTypeDTO,
+                            costWeight,
+                            co2Weight);
 
             VehicleImpl jspritVehicle = buildJspritVehicle(
                     vehicleDTO,
@@ -759,6 +770,22 @@ public class OptimizationService {
         if (clusterAssignment != null) {
             constraintManager.addConstraint(new ClusterRouteConstraint(clusterAssignment));
             log.info("✅ Applied ClusterRoute constraint ({} vehicle/job entries)", clusterAssignment.size());
+        }
+
+        if (LoadDependentEmissionWiring.isM1Active(config)) {
+            double co2Weight = config.getEffectiveWeights()[1];
+            double carbonPrice = GreenVRPCostCalculator.getCarbonPrice();
+            Map<String, Double> kappaByTypeId = new HashMap<>();
+            for (VehicleType vt : context.vehicleTypeDTOs().values()) {
+                LoadDependentEmission emission = LoadDependentEmissionWiring.forScaledCapacity(vt, config);
+                kappaByTypeId.put("type-" + vt.getId(), emission.kappa(co2Weight, carbonPrice));
+            }
+            double penaltyBase = LoadDependentEmissionWiring.computePenaltyBase(
+                    vrp, SENTINEL_DISTANCE_THRESHOLD);
+            LoadDependentEmissionWiring.install(
+                    builder, stateManager, constraintManager, vrp, kappaByTypeId, penaltyBase);
+            log.info("✅ Applied M1 load-dependent emission model (types={}, penaltyBase={})",
+                    kappaByTypeId.size(), penaltyBase);
         }
 
         builder.setStateAndConstraintManager(stateManager, constraintManager);

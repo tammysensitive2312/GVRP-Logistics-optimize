@@ -480,6 +480,7 @@ Result: equation confirmed line-by-line (co2/m = e*150000/1e9; fuel/m=costPerKm/
 Review: ACCEPTED_WITH_LIMITATIONS (static + reported-reads). Historical correction applied: defaultFeatures()/180 genuinely existed pre-452d0c5 and correctly explains old 0.180 logs; stale references in ENGINE_V1_TO_V2.md + MeasuredLawsTest comments re-scoped in place (not deleted). Refinement: Entry parseFeatures throws on null, so end-to-end NPE needs direct engine callers.
 Promoted: equation half into STATE-CARBON-001 scope (already held the formula); live values stay in log + artifact, not PROJECT_STATE (reviewer: not independently re-queried).
 Next: VQ-004 independence experiment � Huge 1 heterogeneous fleet is the valid testbed; uniform-12.3 branches are the control case.
+Superseded 2026-12-14: the user confirmed 12.3 is dummy data on every branch; the uniform-12.3 control case is withdrawn (see the 2026-12-14 Step 0 entry).
 
 ## 2026-11-04 - Independent route-set evaluator designed (not implemented)
 
@@ -534,3 +535,145 @@ Result: under CVRPLIB's convention (legs truncated to one decimal) all 56 publis
 Verify: 60 unittest cases pass.
 Artifact: docs/research/observations/EVAL-E4-solomon-anchor-2026-11-10.md.
 Status: evaluator time-window/capacity/distance logic VERIFIED against an external reference for the VRPTW scope; cost, emission, skill and road-leg paths are outside that scope. Not promoted to PROJECT_STATE (review pending).
+
+## 2026-12-14 — Step 0 locked: M1 load-dependent emission parameter provenance & Branch 1 exclusion
+
+Context: Preparation for rewriting the core objective (`C_money + λ · P · E`) and adding a load-linear emission model (`M1` / `EM1-load-linear-v1`) prior to Step 1 implementation. No code or tests modified.
+
+Evidence & Verification:
+- UK Government GHG Conversion Factors for Company Reporting 2025, flat file version 1 (`ghg-conversion-factors-2025-flat-format.xlsx`, `gov.uk`, `Scope 1 · Delivery vehicles · HGV (all diesel)`, `kg CO2e/km`): `VERIFIED` — user verified directly against the official xlsx v1 file on `2026-12-14`; `agy` only recomputed the full/empty ratios and $\delta$ values around 50% laden (`Rigid >3.5-7.5t`: `0.46138/0.50103/0.54068`, `δ=0.0791`; `Rigid >7.5-17t`: `0.55061/0.62832/0.70603`, `δ=0.1237`; `All rigids`: `0.67912/0.80803/0.93695`, `δ=0.1595`; `Articulated >3.5-33t`: `0.62775/0.78163/0.93552`, `δ=0.1969`; `Articulated >33t`: `0.64734/0.85827/1.06921`, `δ=0.2458`). This corrected an earlier `search_web` summary error for `Rigid >3.5-7.5t` (`0.54680/0.58758/0.62837`) and an incorrect rigid-class mapping for `SEMI_TRUCK`.
+- Xiao et al. (2012, `doi:10.1016/j.cor.2011.08.013`, Crossref verified) `3/2` ratio, CMEM steady-speed checks (`doi:10.1016/j.trb.2011.02.004`, `doi:10.1016/j.trb.2014.09.008`), and EMEP/EEA COPERT 50%-load baseline remain `PARTIALLY_VERIFIED` (original PDFs/guidebook not inspected).
+- `gvrp_db` read-only inspection (`gvrp-dbhub`, 2026-12-14): all 6 `vehicle_types` rows have `vehicle_features.category = null`, and no `SEMI_TRUCK` rows exist; `M1` parameters must therefore be specified explicitly per vehicle type / bundle rather than inferred silently from `category`.
+
+Decisions (supervisor Claude, delegated by the user, 2026-12-14; 12.3 scope confirmed by the user):
+1. Petrol motorcycle (`id=9005`): `δ = 0` in the primary scenario (sourced parameters only); `δ = 0.10` (`HYPOTHESIS`) restricted to sensitivity analysis; any conclusion dependent on motorcycle `δ` must explicitly note this caveat.
+2. Ford Transit van (`id=9006`): `δ = 0.067` (midpoint of `[0.054, 0.079]`, labeled `PARTIALLY_VERIFIED / EXTRAPOLATION`), with mandatory sensitivity runs at both `0.054` and `0.079`.
+3. 5-tonne truck (`id=9003`): `δ = 0.124` (exact DESNZ 2025 v1 source `δ = 0.1237` recorded in `LITERATURE.md` §5).
+4. Electric motorcycle (`id=9004`): `δ = 0` (`VERIFIED`, tank-to-wheel `E-D3`).
+5. `SEMI_TRUCK`: mapped to DESNZ 2025 Articulated rows (`δ = 0.197` for `>3.5-33t`, `δ = 0.246` for `>33t`); the `capacity ≤ 20,000 kg ↔ GVW ≤ 33t` threshold is labeled `EXTRAPOLATION` (assumed 13–15 t curb weight); not used in experiments (absent from DB).
+6. `emission_factor = 12.3` is user-created dummy data on every branch that has carried it (today Branch 1, `vehicle_types.id = 1`; on 2026-10-14 nine of ten branches): all such vehicle types/branches are excluded from all experiments, and the uniform-12.3 VQ-004 control case proposed on 2026-10-14 is withdrawn (mirrored in `docs/research/EXPERIMENT_PROTOCOL.md` §9.1).
+
+Promoted: Recorded in `docs/research/LITERATURE.md` §5. No `PROJECT_STATE.md` status changed.
+Next: before Step 1, present per-test `MeasuredLawsTest.java` proposals (`AGENTS.md` §14) for individual user approval. (Diff reviewed by the supervisor and the 12.3 exclusion mirrored in `EXPERIMENT_PROTOCOL.md` §9.1 on 2026-12-14.)
+
+## 2026-12-15 - EXP-LOAD-EMISSION: M1 vs M0 benchmark on 56 Solomon instances (1,640 runs)
+
+Context: Phase 3 independent re-evaluation and statistical analysis of supervisor-executed `LoadEmissionExperiment` runs (`e1`, `e1s`, `e2`; 2,000 iterations, seeds 1..5, threads 1, `xe tai 5 tan` id=9003, `e_ref=350 g/km`, `P=150,000 VND/t`) using `gvrp_eval` (`EM1-load-linear-v1`).
+Question: Does `M1` reduce independently evaluated `EM1` CO2 vs `M0` at 100% service parity, how does it scale with `delta`, and what money-CO2 trade-off arises in `E2` (`c_km=5000 VND/km`, `lambda in {1..1000}`)?
+Observation:
+- Verification (`VERIFIED`): all 1,640 route sets are feasible with 100/100 served orders and 0 loud warnings; Java CSV vs `gvrp_eval` max relative diff is `2.184e-12` (`<< 1e-6`). E0 anchor: `C101` matches exact published distance `828.9369` (`10` routes) on all 5 seeds; `RC101` best-of-5 is `1648.8139` (`17` routes, `+1.56%` vs `exact`-evaluated published `1623.5571`, `15` routes).
+- E1 (`delta=0.124`, 56 instances): instance-mean `dCO2 = -0.644%` (95% t-CI `[-0.994%, -0.294%]`, `35/11/10` better/worse/equal, sign `p=0.00053559`); best-of-5-seeds `dCO2 = -0.355%` (`[-0.627%, -0.082%]`, `p=0.0014505`); pure load-intensity `d(CO2/km) = -0.322%` (`40/6/10`, `p=3.1e-07`). Gains concentrate in 2-series (`R2 -1.352%`, `RC2 -0.887%`, `C2 -1.222%`) vs tight-TW 1-series (`C1 -0.150%`, `R1 -0.248%`, `RC1 +0.001%`).
+- Sensitivity (`12` instances, `delta in {0.067, 0.124, 0.197, 0.246}`): total `dCO2` moves `-0.415% -> -0.356% -> -0.654% -> -0.859%`, while pure `dLoadIntensity` scales monotonically `-0.044% -> -0.182% -> -0.403% -> -0.672%`.
+- E2 (`lambda=1..1000`): aggregate `M1` vs `M0` stays `win_win_both_lower` at every lambda (`dCO2 -0.084%` to `-0.475%`, `dMoney -0.108%` to `-0.475%`), with only `0`–`1/12` instance means (`0`–`3/60` runs) in the CO2-down/money-up trade-off quadrant. At `lambda=1`, carbon spread is only `0.26%` of `c_km`; `dLoadIntensity` shifts from `+0.047%` (`lambda=1`) to `-0.088%` (`lambda=1000`, `p=0.00781`).
+Interpretation: True load-reordering CO2 reduction at `delta=0.124` is verified but small (`< 1%`) because `delta=0.124` is modest and tight time windows constrain stop permutations. Part of the 2-series distance improvement (`-0.321%` mean, shrinking to `-0.018%` best-of-5) stems from 2,000-iteration convergence noise amplified by `jsprit`'s `maxCosts`-in-metres noise scaling (`Jsprit.java:440-462,495-500`) against VND costs (`0.0525 VND/m` in E1 vs `5.05-57.5 VND/m` in E2).
+Artifact: `docs/research/observations/EXP-LOAD-EMISSION-2026-12-15.md`, `GVRP_Benchmark/results/load-emission-2026-12-15/`.
+Promoted: nothing to `PROJECT_STATE.md` / `KNOWN_ISSUES.md` directly (proposals prepared in Phase 3 handoff).
+
+## 2026-12-15 - Supervisor review of EXP-LOAD-EMISSION and long-search check
+
+Context: supervisor (Claude) review of Phases 1-3 implemented by agy under delegated authority.
+Checks performed by the supervisor: independent Python re-derivation of the O(1) insertion delta
+(2,000 random routes, max relative error 5.5e-16); full Engine suite re-run outside the agy sandbox
+(202 run, 0 failures; baseline 193, 0 failures); evaluator suite (66 OK); review of every diff.
+Fix applied by the supervisor: the runner's unassigned-job penalty is now priced in VND at the
+highest per-metre cost of the arm (was metres only, which made dropping an order cheaper than a
+~30 km detour at lambda 1000; no run had used the old rule).
+New evidence: E1 re-run on all 27 Solomon 2-series instances with 10,000 iterations (270 route sets,
+all re-evaluated by gvrp_eval, parity 2.2e-12). The 2,000-iteration totals were inflated by M0
+search noise: on the same instances dCO2 moves from -1.18 % to -0.42 % (95 % CI -0.65 to -0.20 %)
+and the distance gap from -0.87 % to -0.13 %, while CO2 per km stays at -0.30 % (95 % CI -0.38 to
+-0.21 %, sign p 1.2e-9). C2 arms become identical. See EXP-LOAD-EMISSION section 6a.
+Promoted: STATE-CARBON-004 (VERIFIED, MODERATE, Solomon scope); STATE-CARBON-003 to
+PARTIALLY_VERIFIED (offline bundles); KI-036 opened (jsprit noise in metres vs VND costs).
+Next: road-network (vn instances) and heterogeneous-fleet runs; decide whether to set
+MAX_TRANSPORT_COSTS in cost units together with the KI-034 fix.
+
+## 2026-12-15 - Phase 4A: live-path M1 load-aware CO2 metrics in GVRP_Engine_API
+
+Context: Phase 4A implementation under supervisor delegation (no Entry API or DB changes).
+Change: Added additive fields to SolutionMetrics (emissionModel, totalCo2KgLoadAware, co2CostVndLoadAware) while keeping totalCo2Kg and co2CostVnd unchanged at M0 byte-for-byte. Added floating-point arc-form routeGramsArcForm(double[], double[]) in LoadDependentEmission, shared M1 parameter resolution (isM1Active, resolveDelta, forScaledCapacity, forRawCapacity) in LoadDependentEmissionWiring, and 4-arg SolutionMetricsCalculator.calculate(..., config) wired from both OptimizationService single-objective and Pareto loops (3-arg signature kept for M0 compatibility; one extra aggregate M1 log line added without order/customer data).
+Entry API finding (VERIFIED statically): SolutionConverter builds the callback map without the new fields; GVRP_Entry_API WebConfig.objectMapper() constructs new ObjectMapper() directly (default FAIL_ON_UNKNOWN_PROPERTIES=true) and EngineCallbackRequest.* DTOs do not annotate @JsonIgnoreProperties(ignoreUnknown=true), so unknown callback JSON keys would be rejected. Keeping SolutionConverter unchanged preserves callback compatibility.
+Verify: LoadAwareMetricsTest (6), LoadDependentEmissionTest (3), LoadEmissionProductionWiringTest (2), LoadEmissionSolverIntegrationTest (4), SolutionMetricsCalculatorTest (1) -> 16 run, 0 failures, 0 errors, 0 skipped; MeasuredLawsTest -> 25 run, 0 failures, 0 errors, 0 skipped.
+Artifact: docs/research/observations/OBJ-003-load-dependent-emission-core-2026-12-15.md (Section 7).
+Promoted: nothing to PROJECT_STATE.md or KNOWN_ISSUES.md (wording proposed in Phase 4A handoff).
+
+## 2026-12-15 - Phase 4B: standalone OR-Tools baseline and exact M1 runner (smoke-tested)
+
+Context: Phase 4B implementation (agy under Claude supervision) to provide an independent solver
+baseline (ORT_M0, distance-only) and an independent exact M1 implementation via the OBJ-003
+q*A identity using Google OR-Tools (com.google.ortools:ortools-java:9.12.4544) in a new standalone
+Maven project GVRP_Benchmark/ortools-runner/ (built offline with -o; GVRP_Engine_API untouched).
+Question: Can OR-Tools Routing express M1 exactly via RoutingDimension.setCumulVarSoftUpperBound
+on a zero-slack Distance dimension, and do integer-scaled OR-Tools objectives match gvrp_eval
+within analytical rounding bounds?
+Observation:
+- Diagnostic finding (VERIFIED): OR-Tools 9.12.4544 RoutingModel fails immediately (ROUTING_FAIL)
+  whenever any single-arc cost exceeds Integer.MAX_VALUE (2,147,483,647; succeeds at 2,147,480,000,
+  fails at 2,147,490,000), even with softUpperBound coeff=0 and GLS disabled. At S=1000 (metres)
+  and K=1000 (cArc=306,600 for delta=0.124), single-arc costs reach 3.103e10 on Solomon and all 3
+  ORT_M1 smoke runs returned no solution.
+- Scaling adjustment (VERIFIED): Keeping S=1000 (round distance, ceil travel time for exact-double
+  feasibility) and setting default K=20 (--coeff-scale-k) keeps 20*350*(1-delta) exact integer for
+  all 3-decimal DESNZ deltas, caps max single-arc cost at 708,491,000 (33.0% of INT32_MAX at delta=0),
+  and keeps int64 total objective ~1e10-1e12 << Long.MAX_VALUE. Both limits are enforced at runtime.
+- Smoke test (VERIFIED, C101, R201, RC201; delta=0.124, time_limit_s=10, K=20, GLS): all 6 runs
+  returned ROUTING_SUCCESS, 100/100 served, feasible=True in gvrp_eval, CSV-vs-eval max rel diff
+  1.311e-12 (<< 1e-6), exact integer objective self-check passed, and objective-vs-eval diffs were
+  well within tight rounding bounds (ORT_M0 max 0.000643 km <= 0.055000 km; ORT_M1 max 0.026091 kg
+  <= 0.273524 kg). Numbers (Dist km / EM1 kg): C101 M0 828.9369 / 284.7886, M1 828.9369 / 284.7886;
+  R201 M0 1160.9205 / 366.6041, M1 1180.3483 / 371.8544; RC201 M0 1290.1676 / 409.0342,
+  M1 1299.0042 / 411.4911.
+- Batch tooling ready: run_ortools.ps1 (all 56 Solomon instances) and ortools_compare.py
+  (gvrp_eval verification, rounding bounds, paired stats, 4-way jsprit 2k/10k vs OR-Tools table,
+  fig5_ortools.png/pdf).
+Interpretation: The q*A soft-upper-bound formulation is solver-independent and exact in OR-Tools
+once single-arc costs respect the int32 ceiling (K=20). At a tight 10 s cap on 2-series instances,
+ORT_M1 trails ORT_M0 slightly on distance/CO2 (while showing lower CO2/km load intensity -0.237% on
+R201 and -0.084% on RC201), reflecting GLS throughput overhead from soft cumul bounds; full 56-instance
+results at longer time budget remain to be run by the supervisor.
+Next: supervisor runs run_ortools.ps1 outside the sandbox on all 56 Solomon instances and runs
+ortools_compare.py into GVRP_Benchmark/results/load-emission-2026-12-15/.
+
+## 2026-12-15 - Phase 4C: Vietnam road-network M1 vs M0 pipeline (smoke-tested)
+
+Context: Phase 4C implementation (agy under Claude supervision) to prepare coordinate-free
+real-road Hanoi M1 vs M0 evaluation without DB access or customer-coordinate exposure (AGENTS.md s15).
+Files added (test/benchmark scope; production code and existing tests untouched):
+- RoadMatrixBuilder.java + RoadMatrixBuilderTest.java (test scope): loads cached GraphHopper car+CH
+  graph (.cache/routing-graph, load-only; never imports), strips all lat/lon/lng keys, fails loudly
+  with pair indices (i -> j) and no coordinates on unroutable pairs, writes distance_m, time_s, and
+  matrix_provenance.
+- VnRoadEmissionExperiment.java + VnRoadEmissionExperimentTest.java + GVRP_Engine_API/run_vn.ps1:
+  rejects coordinate-bearing instances, maps heterogeneous fleets and shift/window/distance limits
+  against OptimizationService/GreenVRPCostCalculator, reuses LoadDependentEmission and
+  LoadDependentEmissionWiring, outputs gvrp_eval bundles (carrying matrices + per-type e_ref and
+  delta), route sets, and results.csv with # mapping header comments.
+- GVRP_Benchmark/results/load-emission-2026-12-15/vn_analyze.py: re-evaluates route sets with
+  gvrp_eval, verifies leg-vs-matrix and Java-vs-Python parity (distance, EM0, EM1, money), applies
+  service-parity exclusion for unserved/infeasible pairs, and outputs vn_summary.json, vn_summary.md,
+  and fig6_vn.png/pdf.
+Verification (VERIFIED):
+- RoadMatrixBuilderTest: 2 run, 0 failures, 0 errors, 0 skipped (6 public Hanoi landmarks: 30
+  off-diagonal pairs in [1845.4, 7056.1] m, mean 3530.5 m; time_s in [132, 508] s; unroutable pair
+  failed loudly with indices and no coordinates; properties mtime unchanged).
+- VnRoadEmissionExperimentTest: 2 run, 0 failures, 0 errors, 0 skipped.
+- Regression subset (RoadMatrixBuilderTest, VnRoadEmissionExperimentTest, LoadDependentEmissionTest,
+  LoadEmissionProductionWiringTest, LoadEmissionSolverIntegrationTest, LoadAwareMetricsTest,
+  MeasuredLawsTest): 44 run, 0 failures, 0 errors, 0 skipped.
+- 5-order synthetic Hanoi smoke test (mixed 5t-truck + 1t-van fleet, lambdas {1, 1000}, seed 1,
+  200 iterations, run via run_vn.ps1 and analyzed by vn_analyze.py): 4 runs, all feasible, 5/5 served,
+  0 leg-matrix mismatches, 0 loud warnings, max Java-vs-Python rel diff = (dist: 2.125e-11,
+  em0: 5.315e-11, em1: 8.317e-11, money: 3.325e-13). At lambda=1 M0 and M1 matched (1 route,
+  17.962 km, EM1 6.031 kg, 602,972.71 VND); at lambda=1000 M1 used 2 routes vs M0 3 routes
+  (EM1 5.706 vs 5.867 kg, -2.736%; money 857,665 vs 1,122,220 VND, -23.574%).
+Next: supervisor builds coordinate-free real Hanoi instances outside repo with RoadMatrixBuilder,
+runs full batch via GVRP_Engine_API/run_vn.ps1, and runs vn_analyze.py.
+
+## 2026-12-15 - Phase 4D: consolidated Phase 4 results (OR-Tools 56-instance batch, Hanoi road batch, live metrics)
+
+Context: Phase 4D documentation under supervisor delegation (no solvers or Maven run; PROJECT_STATE.md, KNOWN_ISSUES.md, and TOM_TAT_VI.md left untouched for the supervisor).
+Findings documented (VERIFIED within tested scope):
+- Phase 4B OR-Tools (56 Solomon instances, delta=0.124, 60 s GLS/solve, K=20 due to int32 single-arc limit 2,147,483,647; PARALLEL_CHEAPEST_INSERTION fallback on 7 tight-window instances R101/R102/R103/R105/R106/RC101/RC105): all 224 runs feasible, 100/100 served, 0 rounding-bound violations against gvrp_eval (max rel diff 2.184e-12). Cold ORT_M1 trails ORT_M0 (+0.214% EM1 CO2, 22/21/13) due to 60 s under-convergence. Warm-started ORT_M1_WS vs ORT_M0 shows -0.366% (p=7.276e-12), but most of that is the extra 60 s of GLS (equal-budget control ORT_M0_WS vs ORT_M0 = -0.351%). Under the PRIMARY equal-budget comparison (ORT_M1_WS vs ORT_M0_WS), CO2/km drops -0.255% (p=6.68e-08) while distance rises +0.246% (p=0.000116), leaving overall EM1 CO2 at -0.011% (95% CI [-0.215%, +0.194%], 24/14/18, sign p=0.1433) - not distinguishable from zero.
+- Phase 4C Hanoi road network (8 branch-1000 instances n=100/200, GraphHopper car/CH Vietnam OSM 2025-12-13, coordinate-free, max_duration_h=null with 06:00-22:00 shift deviation, 5,000 iterations, seeds 1..5): all 400 runs feasible, 200/200 pairs at 100% service parity, Java-vs-Python parity <= 1.229e-11. Seed-level paired means are dominated by fleet-size and type-mix jumps (trucks lambda 1: +0.226%, lambda 100: -0.235%, lambda 1000: -0.104%; mixed lambda 1: +0.836%, lambda 1000: -0.864%). Supervisor extra checks (VERIFIED): best-of-5 EM1 CO2 for trucks is +0.503% (4/4) at lambda=1, -0.720% (5/3) at lambda=100, and -0.608% (8/0, exact sign p=0.0078) at lambda=1000 (mixed: +1.377% at lambda=1, +0.339% at lambda=1000); trucks per-instance mean CO2/km intensity is -0.016% (3/5), -0.215% (8/0), -0.044% (6/2) for lambda=1/100/1000; trucks mean depot-departure load factor 0.459, mean 22.9 stops/route.
+- Phase 4A live-path metrics: SolutionMetrics additive M1 fields (emissionModel, totalCo2KgLoadAware, co2CostVndLoadAware) cross-checked via arc-form LoadDependentEmission.routeGramsArcForm; callbacks kept unchanged because GVRP_Entry_API WebConfig.objectMapper() uses strict FAIL_ON_UNKNOWN_PROPERTIES=true.
+Artifacts updated: docs/research/observations/EXP-LOAD-EMISSION-2026-12-15.md (Sections 7 addendum, 8, 9, 10), GVRP_Benchmark/results/load-emission-2026-12-15/README.md (Sections 7, 8), docs/research/RESEARCH_LOG.md.

@@ -24,9 +24,19 @@ from __future__ import annotations
 import math
 import re
 
-from .model import InputError, canonical_sha256
+from .model import EM1, InputError, canonical_sha256
 
 NO_EMISSION = "not applicable: VRPTW benchmark instance has no emission data"
+DEFAULT_TRUCK_E_REF = 350.0
+DEFAULT_TRUCK_COST_PER_KM = 5000.0
+DEFAULT_CARBON_PRICE = 150000.0
+DEFAULT_TRUCK_DELTA = 0.124
+DEFAULT_EMISSION_PROVENANCE = (
+    "gvrp_db vehicle_type id=9003 (xe tai 5 tan), 50%-laden baseline (DATASET.md, LITERATURE.md section 5.3)"
+)
+DEFAULT_LOAD_PROVENANCE = (
+    "DESNZ 2025 v1 / LITERATURE.md section 5.3 (primary delta=0.124 for 5t rigid truck; sensitivity 0.067, 0.197, 0.246)"
+)
 
 
 def _clock(units: float, where: str) -> str:
@@ -171,6 +181,83 @@ def to_route_set(parsed: dict, solution: dict, bundle: dict, run_id: str | None 
         "unassigned": [str(c["id"]) for c in parsed["customers"] if c["id"] not in served],
         "reported": reported,
     }
+
+
+def to_gvrp_bundle(
+    parsed: dict,
+    *,
+    delta: float = DEFAULT_TRUCK_DELTA,
+    e_ref: float = DEFAULT_TRUCK_E_REF,
+    cost_per_km_vnd: float = DEFAULT_TRUCK_COST_PER_KM,
+    carbon_price_vnd_per_t: float = DEFAULT_CARBON_PRICE,
+    emission_model_id: str = EM1,
+    emission_provenance: str = DEFAULT_EMISSION_PROVENANCE,
+    load_provenance: str = DEFAULT_LOAD_PROVENANCE,
+) -> dict:
+    """Build a GVRP experiment bundle from a parsed Solomon instance (1 benchmark unit = 1 km, 1 time unit = 1 s)."""
+    if isinstance(delta, bool) or not isinstance(delta, (int, float)) or not math.isfinite(delta) or not (0.0 <= delta < 1.0):
+        raise InputError(f"delta must be finite and in [0, 1), got {delta!r}")
+    depot = parsed["depot"]
+    name = parsed["name"]
+    bundle = {
+        "meta": {
+            "instance_id": f"solomon-{name}-gvrp",
+            "source": f"VRPTW benchmark instance {name} (1 unit = 1 km = 1000 m; 1 time unit = 1 s)",
+            "notes": [
+                "1 benchmark unit = 1 km (1000 m) Euclidean, double precision, no truncation",
+                "1 benchmark time unit = 1 s; depot due date = shift end",
+                "vehicle type parameters: gvrp_db id=9003 (xe tai 5 tan), LITERATURE.md section 5.3",
+            ],
+        },
+        "params": {
+            "carbon_price_vnd_per_t": float(carbon_price_vnd_per_t),
+            "emission_model_id": emission_model_id,
+            "time_window_mode": "STRICT",
+            "default_shift_start": _clock(depot["ready"], "depot"),
+            "coordinates": "planar",
+        },
+        "depots": [{"id": "0", "lat": float(depot["y"]) * 1000.0, "lng": float(depot["x"]) * 1000.0}],
+        "vehicle_types": [{
+            "id": "K",
+            "capacity": {"value": float(parsed["capacity"]), "unit": "unit"},
+            "fixed_cost_vnd": 0.0,
+            "cost_per_km_vnd": float(cost_per_km_vnd),
+            "cost_per_hour_vnd": 0.0,
+            "max_distance_km": None,
+            "max_duration_h": None,
+            "emission_factor": {"value": float(e_ref), "unit": "g_co2_per_km", "provenance": emission_provenance},
+            "emission_load": {"delta": float(delta), "provenance": load_provenance},
+            "skills": [],
+        }],
+        "vehicles": [
+            {
+                "id": f"K{i}",
+                "vehicle_type_id": "K",
+                "start_depot_id": "0",
+                "end_depot_id": "0",
+                "lez_skills": [],
+                "shift_start": _clock(depot["ready"], "depot"),
+                "shift_end": _clock(depot["due"], "depot"),
+            }
+            for i in range(1, parsed["vehicles"] + 1)
+        ],
+        "orders": [
+            {
+                "id": str(c["id"]),
+                "lat": float(c["y"]) * 1000.0,
+                "lng": float(c["x"]) * 1000.0,
+                "demand": {"value": float(c["demand"]), "unit": "unit"},
+                "tw_start": _clock(c["ready"], f"customer {c['id']}"),
+                "tw_end": _clock(c["due"], f"customer {c['id']}"),
+                "service_time_s": float(c["service"]),
+                "required_skills": [],
+                "lez_skills": [],
+            }
+            for c in parsed["customers"]
+        ],
+    }
+    bundle["meta"]["sha256"] = canonical_sha256(bundle)
+    return bundle
 
 
 def benchmark_distance(evaluation: dict) -> float:

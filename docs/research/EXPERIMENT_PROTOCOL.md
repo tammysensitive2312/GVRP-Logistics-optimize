@@ -530,6 +530,16 @@ seed: 42001
 
 If a dataset changes, it is a different experimental input even if the filename remains unchanged.
 
+## 9.1 Excluded Data (recorded 2026-12-14)
+
+Every vehicle type with `emission_factor = 12.3`, on every branch that has
+carried it (today Branch 1, `vehicle_types.id = 1`; on 2026-10-14 nine of ten
+branches), is user-created dummy data (user statement, 2026-12-14). Exclude such
+vehicle types and branches from every experiment, and do not use them as a
+homogeneous-fleet control: the uniform-12.3 VQ-004 control case proposed on
+2026-10-14 is withdrawn. Sources: `LITERATURE.md` §5.4 and the 2026-12-14 Step 0
+entry in `RESEARCH_LOG.md`.
+
 ---
 
 # 10. Service-Level Comparability

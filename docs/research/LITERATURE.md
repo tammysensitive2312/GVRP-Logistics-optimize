@@ -144,3 +144,48 @@ Open items: source-trace 16-factor + UNASSIGNED premises; VN-language search pas
 pass 2026-09-06 ran Vietnamese queries but login-walled thesis repositories, VJOL, RAISD-beyond-P16,
 citation-chasing N1/N2, and the IEOM-Rome-2021 HCMC green-VRP item remain untriaged); truck->moto energy-model
 boundary; CMEM parameter reconciliation across papers; 2025-2026 items still evolving.
+
+---
+
+## 5. Load-Dependent Emission Parameter Provenance (`M1` / `EM1-load-linear-v1`, locked 2026-12-14)
+
+Model form (linear in carried load $L \in [0, Q_k]$ on arc $(i, j)$, anchored to the DB reference factor $e_{\text{ref},k}$ treated as the 50%-laden baseline):
+
+$$e_{\text{empty},k} = (1 - \delta_k)\, e_{\text{ref},k}, \qquad e_{\text{full},k} = (1 + \delta_k)\, e_{\text{ref},k}, \qquad e_k(L) = e_{\text{empty},k} + (e_{\text{full},k} - e_{\text{empty},k}) \cdot \frac{L}{Q_k}$$
+
+Note: In `gvrp_db` (checked 2026-12-14), all 6 `vehicle_types` rows currently have `vehicle_features.category = null`; therefore `M1` parameters (`e_empty`, `e_full` or `delta`) must be declared explicitly per vehicle type / instance bundle rather than silently inferred from `category`.
+
+### 5.1 Official UK DESNZ 2025 Source Factors (`VERIFIED`)
+
+Source: *UK Government GHG Conversion Factors for Company Reporting 2025*, flat file **version 1** (`ghg-conversion-factors-2025-flat-format.xlsx`, `gov.uk`), `Scope 1 · Delivery vehicles · HGV (all diesel)`, unit `kg CO2e/km`.
+Provenance: `VERIFIED` — user verified against the official `ghg-conversion-factors-2025-flat-format.xlsx` v1 file on `2026-12-14`; `agy` only recomputed the ratios and $\delta$ values independently (linearity error across 0%–50%–100% is `< 0.001%` for all five rows).
+
+| DESNZ 2025 v1 Vehicle Class | 0% laden | 50% laden | 100% laden | Full/Empty ratio (`+%`) | Exact $\delta$ around 50% | Status |
+|---|---:|---:|---:|---:|---:|---|
+| `Rigid (>3.5 - 7.5 tonnes)` | `0.46138` | `0.50103` | `0.54068` | `1.1719` (`+17.19%`) | `0.0791` (`±7.9%`) | `VERIFIED` (user checked xlsx v1; agy recomputed ratios) |
+| `Rigid (>7.5 tonnes - 17 tonnes)` | `0.55061` | `0.62832` | `0.70603` | `1.2823` (`+28.23%`) | `0.1237` (`±12.4%`) | `VERIFIED` (user checked xlsx v1; agy recomputed ratios) |
+| `All rigids` | `0.67912` | `0.80803` | `0.93695` | `1.3797` (`+37.97%`) | `0.1595` (`±16.0%`) | `VERIFIED` (user checked xlsx v1; agy recomputed ratios) |
+| `Articulated (>3.5 - 33t)` | `0.62775` | `0.78163` | `0.93552` | `1.4903` (`+49.03%`) | `0.1969` (`±19.7%`) | `VERIFIED` (user checked xlsx v1; agy recomputed ratios) |
+| `Articulated (>33t)` | `0.64734` | `0.85827` | `1.06921` | `1.6517` (`+65.17%`) | `0.2458` (`±24.6%`) | `VERIFIED` (user checked xlsx v1; agy recomputed ratios) |
+
+### 5.2 Supporting Literature References (`PARTIALLY_VERIFIED`)
+
+| Reference | Identifier | Extracted figure / role | Status |
+|---|---|---|---|
+| Xiao, Zhao, Kaku & Xu (2012), *Computers & Operations Research*, 39(7), 1419–1431 | `doi:10.1016/j.cor.2011.08.013` (Crossref metadata `VERIFIED`) | Linear load-dependent FCR formulation $\rho(L) = \rho_0 + \frac{\rho^* - \rho_0}{Q} L$; reported benchmark ratio $\rho^*/\rho_0 = 3/2 = 1.50$ (`+50%`, $\delta = 0.20$) from secondary summaries | `PARTIALLY_VERIFIED` (full-text PDF not inspected) |
+| Bektaş & Laporte (2011), *TR-B* 45(8), 1232–1250; Koç, Bektaş, Jabali & Laporte (2014), *TR-B* 70, 239–254 | `doi:10.1016/j.trb.2011.02.004` (OpenAlex `W2023071828`); `doi:10.1016/j.trb.2014.09.008` (Crossref) | CMEM steady-speed (`50 km/h`, flat road) physical check: Van (`w=2200 kg, Q=874 kg`) gives `+11.4%` ($\delta = 0.054$); 5T Truck (`w=5500 kg, Q=5000 kg`) gives `+27.3%` ($\delta = 0.120$) | `PARTIALLY_VERIFIED` / `EXTRAPOLATION` (assumed curb weight/aero params; ignores urban acceleration inertia) |
+| EMEP/EEA COPERT methodology | Secondary web summary | Default HDV emission factors represent 50% load (`LF = 0.5`); LCV `<3.5t` lacks an official 0–100% load correction table | `PARTIALLY_VERIFIED` (original Guidebook file not inspected) |
+
+### 5.3 Locked Parameter Table for Project Fleet (`gvrp_db`, Branch 1000 — approved 2026-12-14)
+
+| Vehicle Type (`gvrp_db` / enum) | $e_{\text{ref}}$ (`g/km`, 50% baseline) | Primary $\delta_k$ | Sensitivity $\delta_k$ | Primary $e_{\text{empty}} \to e_{\text{full}}$ (`g/km`) | Epistemic Status & Rationale |
+|---|---:|---:|---:|---:|---|
+| Electric motorcycle (`id=9004`, `Q=200 kg`) | `0.0` | `0.000` | — | `0.00 → 0.00` | `VERIFIED` under tank-to-wheel boundary (`E-D3`, `GVRP_Benchmark/evaluator/DESIGN.md §8`) |
+| 5-tonne truck (`id=9003`, `Q=5000 kg`) | `350.0` | `0.124` | — | `306.60 → 393.40` | Source ratio `VERIFIED` (DESNZ 2025 v1 `Rigid >7.5–17t`, exact $\delta = 0.1237$, `0.55061 / 0.62832 / 0.70603 kg CO2e/km`; user checked xlsx v1, agy recomputed); assignment to DB `id=9003` is `PARTIALLY_VERIFIED` (estimated GVW ~10.5 t ∈ `>7.5–17t`, curb weight absent from DB; corroborated by CMEM `+27.3%`) |
+| Ford Transit van (`id=9006`, `Q=874 kg`) | `190.0` | `0.067` | `0.054`, `0.079` | `177.27 → 202.73` | `PARTIALLY_VERIFIED` / `EXTRAPOLATION` — midpoint of `[0.054, 0.079]` bounded by CMEM steady-speed van (`0.054`) and DESNZ 2025 v1 `Rigid >3.5–7.5t` (`0.0791`, `0.46138 / 0.50103 / 0.54068`, `VERIFIED`). Sensitivity must run at both `0.054` and `0.079` |
+| Petrol motorcycle (`id=9005`, `Q=200 kg`) | `105.0` | `0.000` | `0.100` (`HYPOTHESIS`) | `105.00 → 105.00` (sens: `94.50 → 115.50`) | `NOT_VERIFIED` / `HYPOTHESIS` — no standardized 0/50/100% laden table from DESNZ/COPERT (and per GAP-3, do not apply truck CMEM to motorcycles). Primary scenario keeps `0.000` so primary runs use sourced parameters only; any conclusion sensitive to motorcycle $\delta$ must state this explicitly |
+| `SEMI_TRUCK` (enum reference only; **not in `gvrp_db`**, excluded from current experiments) | — | `0.197` (`≤33t`) / `0.246` (`>33t`) | — | `0.803e → 1.197e` / `0.754e → 1.246e` | Source ratios `VERIFIED` (DESNZ 2025 v1 `Articulated >3.5–33t` exact `0.1969` and `Articulated >33t` exact `0.2458`; user checked xlsx v1, agy recomputed). Heuristic threshold `capacity ≤ 20,000 kg ↔ GVW ≤ 33t` (assuming 13–15 t tractor+trailer curb weight) is `EXTRAPOLATION` |
+
+### 5.4 Dataset Exclusion Note (2026-12-14)
+- **Every `emission_factor = 12.3` value, on every branch that has carried it** (today `vehicle_types.id = 1`, Branch 1; on 2026-10-14 nine of ten branches per `RESEARCH_LOG.md`), is user-created dummy data (user statement, 2026-12-14). Such vehicle types and branches must be **excluded from all experiments** (mirrored in `docs/research/EXPERIMENT_PROTOCOL.md` §9.1).
+- Consequence: the uniform-12.3 branches proposed on 2026-10-14 as the VQ-004 control case are **not a valid control**; any homogeneous-fleet control must be rebuilt from sourced emission factors.

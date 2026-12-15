@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 
 from . import __version__
-from .emission import route_co2_kg
+from .emission import EM1, route_co2_em0_kg, route_co2_em1_kg, route_co2_kg
 from .model import Instance, InputError, Route, RouteSet
 from .sanity import check_legs
 
@@ -114,8 +114,15 @@ def _route(inst: Instance, route: Route, index: int, violations: list, warnings:
     if vehicle.shift_end_s is not None and clock > vehicle.shift_end_s:
         violations.append(_violation("SHIFT_END", index, None, clock - vehicle.shift_end_s, "s"))
 
-    co2 = route_co2_kg(inst.params.emission_model_id, distance_km, vt)
-    return {
+    stop_demands = [inst.orders[o].demand if o in inst.orders else 0.0 for o in route.stops]
+    co2 = route_co2_kg(
+        inst.params.emission_model_id,
+        distance_km,
+        vt,
+        legs=route.legs,
+        stop_demands=stop_demands,
+    )
+    route_out = {
         "route_index": index, "vehicle_id": vehicle.id, "vehicle_type_id": vt.id,
         "orders": len(known), "load": load, "load_unit": vt.capacity_unit,
         "load_utilization_pct": 100.0 * load / vt.capacity if vt.capacity else None,
@@ -130,6 +137,10 @@ def _route(inst: Instance, route: Route, index: int, violations: list, warnings:
         "co2_kg": co2, "emission_g_per_km": vt.emission_g_per_km,
         "stops": stops_out,
     }
+    if vt.emission_load_delta is not None:
+        route_out["co2_kg_em0"] = route_co2_em0_kg(distance_km, vt)
+        route_out["co2_kg_em1"] = route_co2_em1_kg(route.legs, stop_demands, vt)
+    return route_out
 
 
 def _discrepancy(metrics: dict, reported: dict) -> dict:
@@ -166,6 +177,17 @@ def evaluate(inst: Instance, rs: RouteSet) -> dict:
 
     co2 = sum(r["co2_kg"] for r in routes)
     factors = {r["emission_g_per_km"] for r in routes}
+    bundle_has_emission_load = bool(inst.vehicle_types) and all(
+        vt.emission_load_delta is not None for vt in inst.vehicle_types.values()
+    )
+    load_dependent_active = (
+        p.emission_model_id == EM1
+        and any(
+            inst.vehicles[r["vehicle_id"]].type.emission_g_per_km > 0
+            and (inst.vehicles[r["vehicle_id"]].type.emission_load_delta or 0.0) > 0
+            for r in routes
+        )
+    )
     s = lambda key: sum(r[key] for r in routes)  # noqa: E731
     metrics = {
         "served_orders": len(served_ids),
@@ -191,23 +213,34 @@ def evaluate(inst: Instance, rs: RouteSet) -> dict:
         "driving_time_cost_vnd": s("driving_time_cost_vnd"),
         "co2_kg": co2,
         "co2_cost_vnd": co2 / 1000.0 * p.carbon_price_vnd_per_t,
-        # Under one emission factor for all used vehicles, EM0 CO2 is a pure multiple of distance.
-        "co2_distance_collinear": len(factors) <= 1,
+        # Under one emission factor for all used vehicles under EM0 (or delta == 0), CO2 is a pure multiple of distance.
+        "co2_distance_collinear": (not load_dependent_active) and (len(factors) <= 1),
     }
+    if bundle_has_emission_load or (routes and all("co2_kg_em1" in r for r in routes)):
+        metrics["co2_kg_em0"] = s("co2_kg_em0")
+        metrics["co2_kg_em1"] = s("co2_kg_em1")
     metrics["total_cost_vnd"] = metrics["fixed_cost_vnd"] + metrics["distance_cost_vnd"] + metrics["time_cost_vnd"]
+
+    params_out = {
+        "emission_model_id": p.emission_model_id,
+        "time_window_mode": p.time_window_mode,
+        "carbon_price_vnd_per_t": p.carbon_price_vnd_per_t,
+        "coordinates": p.coordinates,
+        "emission_provenance": sorted({inst.vehicles[r["vehicle_id"]].type.emission_provenance for r in routes}),
+    }
+    if bundle_has_emission_load:
+        params_out["emission_load_provenance"] = sorted({
+            inst.vehicles[r["vehicle_id"]].type.emission_load_provenance
+            for r in routes
+            if inst.vehicles[r["vehicle_id"]].type.emission_load_provenance
+        })
 
     return {
         "evaluator_version": __version__,
         "instance_id": inst.instance_id,
         "instance_sha256": inst.sha256,
         "route_set_meta": rs.meta,
-        "params": {
-            "emission_model_id": p.emission_model_id,
-            "time_window_mode": p.time_window_mode,
-            "carbon_price_vnd_per_t": p.carbon_price_vnd_per_t,
-            "coordinates": p.coordinates,
-            "emission_provenance": sorted({inst.vehicles[r["vehicle_id"]].type.emission_provenance for r in routes}),
-        },
+        "params": params_out,
         "metrics": metrics,
         "violations": violations,
         "leg_warnings": warnings,
