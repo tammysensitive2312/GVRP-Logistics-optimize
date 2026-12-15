@@ -122,6 +122,37 @@ public final class LoadDependentEmission {
     }
 
     /**
+     * Route CO2 emissions (grams) computed by summing arc emissions directly for
+     * unscaled floating-point demands (e.g. raw order DTO demands).
+     * For {@code m} stops, {@code arcDistancesMeters} must have length {@code m + 1}
+     * (from start through each stop and back to end); an empty route may also pass 0 or 1 arc.
+     */
+    public double routeGramsArcForm(double[] arcDistancesMeters, double[] demandsInVisitOrder) {
+        validateRouteArrays(arcDistancesMeters, demandsInVisitOrder);
+        if (demandsInVisitOrder.length == 0) {
+            if (arcDistancesMeters.length == 0) {
+                return 0.0;
+            }
+            return arcGrams(arcDistancesMeters[0], 0.0);
+        }
+
+        int m = demandsInVisitOrder.length;
+        double[] loadOnArc = new double[m];
+        double suffixLoad = 0.0;
+        for (int t = m - 1; t >= 0; t--) {
+            suffixLoad += demandsInVisitOrder[t];
+            loadOnArc[t] = suffixLoad;
+        }
+
+        double grams = 0.0;
+        for (int t = 0; t < m; t++) {
+            grams += arcGrams(arcDistancesMeters[t], loadOnArc[t]);
+        }
+        grams += arcGrams(arcDistancesMeters[m], 0.0);
+        return grams;
+    }
+
+    /**
      * Route CO2 emissions (grams) computed via the closed-form identity
      * {@code e_empty * D_r / 1000 + s * sum_k (q_k * A_k) / 1000}.
      */
@@ -207,6 +238,35 @@ public final class LoadDependentEmission {
             if (q < 0) {
                 throw new IllegalArgumentException(
                         "sizesInVisitOrder[" + i + "] must be >= 0, got: " + q);
+            }
+        }
+    }
+
+    private static void validateRouteArrays(double[] arcDistancesMeters, double[] demandsInVisitOrder) {
+        Objects.requireNonNull(arcDistancesMeters, "arcDistancesMeters must not be null");
+        Objects.requireNonNull(demandsInVisitOrder, "demandsInVisitOrder must not be null");
+        if (demandsInVisitOrder.length == 0) {
+            if (arcDistancesMeters.length > 1) {
+                throw new IllegalArgumentException(
+                        "Empty route expects 0 or 1 arc distance, got: " + arcDistancesMeters.length);
+            }
+        } else if (arcDistancesMeters.length != demandsInVisitOrder.length + 1) {
+            throw new IllegalArgumentException(
+                    "Expected " + (demandsInVisitOrder.length + 1) + " arc distances, got: " + arcDistancesMeters.length);
+        }
+
+        for (int i = 0; i < arcDistancesMeters.length; i++) {
+            double d = arcDistancesMeters[i];
+            if (!Double.isFinite(d) || d < 0.0) {
+                throw new IllegalArgumentException(
+                        "arcDistancesMeters[" + i + "] must be finite and >= 0, got: " + d);
+            }
+        }
+        for (int i = 0; i < demandsInVisitOrder.length; i++) {
+            double q = demandsInVisitOrder[i];
+            if (!Double.isFinite(q) || q < 0.0) {
+                throw new IllegalArgumentException(
+                        "demandsInVisitOrder[" + i + "] must be finite and >= 0, got: " + q);
             }
         }
     }

@@ -10,11 +10,15 @@ import com.graphhopper.jsprit.core.problem.cost.VehicleRoutingTransportCosts;
 import com.graphhopper.jsprit.core.problem.job.Job;
 import com.graphhopper.jsprit.core.problem.job.Service;
 import com.graphhopper.jsprit.core.problem.vehicle.Vehicle;
+import org.truong.gvrp_engine_api.model.OptimizationConfig;
+import org.truong.gvrp_engine_api.model.VehicleType;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+
+import static org.truong.gvrp_engine_api.utils.AppConstant.DEMAND_SCALE;
 
 /**
  * Installs M1 state updaters, O(1) soft insertion constraint, and global solution
@@ -139,5 +143,54 @@ public final class LoadDependentEmissionWiring {
         }
 
         return 2.0 * maxRealDistance;
+    }
+
+    public static boolean isM1Active(OptimizationConfig config) {
+        return config != null && config.getEmissionModel() == EmissionModelType.M1_LOAD_DEPENDENT;
+    }
+
+    public static double resolveDelta(VehicleType vt, OptimizationConfig config) {
+        if (vt == null) {
+            throw new IllegalArgumentException(
+                    "VehicleType, emissionFactor, and capacity are required for M1 emission model");
+        }
+        Map<Long, Double> deltaMap = config != null ? config.getLoadEmissionDeltaByVehicleTypeId() : null;
+        if (deltaMap != null && vt.getId() != null) {
+            Double configuredDelta = deltaMap.get(vt.getId());
+            if (configuredDelta != null) {
+                return configuredDelta;
+            }
+        }
+        return 0.0;
+    }
+
+    /**
+     * Resolves M1 parameters in jsprit scaled capacity units ({@code capacity * DEMAND_SCALE}).
+     * Used by the solver objective and insertion cost.
+     */
+    public static LoadDependentEmission forScaledCapacity(VehicleType vt, OptimizationConfig config) {
+        validateVehicleTypeForM1(vt);
+        double delta = resolveDelta(vt, config);
+        int scaledCapacity = Math.multiplyExact(vt.getCapacity(), DEMAND_SCALE);
+        return new LoadDependentEmission(vt.getEmissionFactor(), delta, scaledCapacity);
+    }
+
+    /**
+     * Resolves M1 parameters in raw (unscaled) capacity units ({@code vt.getCapacity()}).
+     * Used by post-solve arc-form metrics reporting against unscaled order demands.
+     * Vehicle types absent from {@code loadEmissionDeltaByVehicleTypeId} resolve to {@code delta = 0.0},
+     * reducing to their M0 emission factor.
+     */
+    public static LoadDependentEmission forRawCapacity(VehicleType vt, OptimizationConfig config) {
+        validateVehicleTypeForM1(vt);
+        double delta = resolveDelta(vt, config);
+        return new LoadDependentEmission(vt.getEmissionFactor(), delta, vt.getCapacity());
+    }
+
+    private static void validateVehicleTypeForM1(VehicleType vt) {
+        if (vt == null || vt.getEmissionFactor() == null || vt.getCapacity() == null) {
+            throw new IllegalArgumentException(
+                    "VehicleType, emissionFactor, and capacity are required for M1 emission model");
+        }
     }
 }

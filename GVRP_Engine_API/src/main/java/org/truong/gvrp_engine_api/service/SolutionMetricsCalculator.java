@@ -5,7 +5,11 @@ import com.graphhopper.jsprit.core.problem.solution.VehicleRoutingProblemSolutio
 import com.graphhopper.jsprit.core.problem.solution.route.VehicleRoute;
 import com.graphhopper.jsprit.core.problem.solution.route.activity.TourActivity;
 import lombok.extern.slf4j.Slf4j;
+import org.truong.gvrp_engine_api.emission.LoadDependentEmission;
+import org.truong.gvrp_engine_api.emission.LoadDependentEmissionWiring;
 import org.truong.gvrp_engine_api.model.*;
+
+import java.util.List;
 
 import static org.truong.gvrp_engine_api.utils.AppConstant.DEMAND_SCALE;
 
@@ -30,6 +34,18 @@ public class SolutionMetricsCalculator {
             OptimizationContext context,
             DistanceTimeMatrix matrix
     ) {
+        return calculate(solution, context, matrix, null);
+    }
+
+    public static SolutionMetrics calculate(
+            VehicleRoutingProblemSolution solution,
+            OptimizationContext context,
+            DistanceTimeMatrix matrix,
+            OptimizationConfig config
+    ) {
+        boolean useM1 = LoadDependentEmissionWiring.isM1Active(config);
+        String emissionModel = useM1 ? "M1" : "M0";
+
         // Initialize accumulators
         double totalDistance = 0.0;     // km
         double totalTime = 0.0;          // hours
@@ -37,6 +53,7 @@ public class SolutionMetricsCalculator {
         double totalTimeCost = 0.0;      // VND
         double totalFixedCost = 0.0;     // VND
         double totalCO2 = 0.0;           // kg
+        double totalCO2LoadAware = 0.0;  // kg (arc-form M1)
         int vehiclesUsed = solution.getRoutes().size();
         int ordersServed = 0;
         double servedDemand = 0.0;       // raw demand units of served orders
@@ -52,28 +69,42 @@ public class SolutionMetricsCalculator {
             VehicleType typeDTO = context.vehicleTypeDTOs().get(vehicleDTO.getVehicleTypeId());
 
             // ========== Calculate route distance ==========
+            List<TourActivity> activities = route.getActivities();
+            double[] arcDistancesMeters = useM1 ? new double[activities.size() + 1] : null;
+            double[] stopDemands = useM1 ? new double[activities.size()] : null;
+            int legIdx = 0;
+
             double routeDistance = 0.0;  // meters
             TourActivity prevActivity = route.getStart();
 
             // Sum up all segments
-            for (TourActivity activity : route.getActivities()) {
+            for (TourActivity activity : activities) {
                 double segmentDistance = getTransportDistance(
                         prevActivity.getLocation(),
                         activity.getLocation(),
                         matrix,
                         context
                 );
+                if (useM1) {
+                    arcDistancesMeters[legIdx] = segmentDistance;
+                    stopDemands[legIdx] = rawDemandOf(activity, context);
+                    legIdx++;
+                }
                 routeDistance += segmentDistance;
                 prevActivity = activity;
             }
 
             // Add return to depot
-            routeDistance += getTransportDistance(
+            double returnDistance = getTransportDistance(
                     prevActivity.getLocation(),
                     route.getEnd().getLocation(),
                     matrix,
                     context
             );
+            if (useM1) {
+                arcDistancesMeters[legIdx] = returnDistance;
+            }
+            routeDistance += returnDistance;
 
             double routeDistanceKm = routeDistance / 1000.0;
             totalDistance += routeDistanceKm;
@@ -103,18 +134,17 @@ public class SolutionMetricsCalculator {
             );
             totalCO2 += routeCO2;
 
+            if (useM1) {
+                LoadDependentEmission emission = LoadDependentEmissionWiring.forRawCapacity(typeDTO, config);
+                double routeCO2LoadAwareKg = emission.routeGramsArcForm(arcDistancesMeters, stopDemands) / 1000.0;
+                totalCO2LoadAware += routeCO2LoadAwareKg;
+            }
+
             // ========== Calculate utilization ==========
 
             // Load utilization
-            double routeLoad = route.getActivities().stream()
-                    .mapToDouble(act -> {
-                        if (act instanceof TourActivity.JobActivity jobAct) {
-                            String orderId = jobAct.getJob().getId().replace("order-", "");
-                            Order orderDTO = context.orderDTOs().get(Long.parseLong(orderId));
-                            return orderDTO != null ? orderDTO.getDemand() : 0.0;
-                        }
-                        return 0.0;
-                    })
+            double routeLoad = activities.stream()
+                    .mapToDouble(act -> rawDemandOf(act, context))
                     .sum();
             servedDemand += routeLoad;
             double loadUtil = (routeLoad / typeDTO.getCapacity()) * 100.0;
@@ -128,7 +158,7 @@ public class SolutionMetricsCalculator {
             totalTimeUtilization += timeUtil;
 
             // Count orders
-            ordersServed += route.getActivities().size();
+            ordersServed += activities.size();
         }
 
         // ========== Calculate averages ==========
@@ -140,6 +170,10 @@ public class SolutionMetricsCalculator {
 
         // ========== Calculate CO2 cost (for reporting) ==========
         double co2CostVnd = totalCO2 / 1000 * GreenVRPCostCalculator.getCarbonPrice();
+        Double totalCo2KgLoadAware = useM1 ? totalCO2LoadAware : null;
+        Double co2CostVndLoadAware = useM1
+                ? (totalCO2LoadAware / 1000.0) * GreenVRPCostCalculator.getCarbonPrice()
+                : null;
 
         // ========== Build metrics object ==========
         SolutionMetrics metrics = SolutionMetrics.builder()
@@ -151,6 +185,9 @@ public class SolutionMetricsCalculator {
                 .fixedCostVnd(totalFixedCost)
                 .totalCo2Kg(totalCO2)
                 .co2CostVnd(co2CostVnd)
+                .emissionModel(emissionModel)
+                .totalCo2KgLoadAware(totalCo2KgLoadAware)
+                .co2CostVndLoadAware(co2CostVndLoadAware)
                 .vehiclesUsed(vehiclesUsed)
                 .ordersServed(ordersServed)
                 .ordersUnserved(solution.getUnassignedJobs().size())
@@ -166,6 +203,10 @@ public class SolutionMetricsCalculator {
         log.info("   Cost: {} VND (Fuel: {}, Time: {}, Fixed: {})",
                 (long) totalCost, (long) totalFuelCost, (long) totalTimeCost, (long) totalFixedCost);
         log.info("   CO2: {} kg (Cost: {} VND)", totalCO2, (long) co2CostVnd);
+        if (useM1) {
+            log.info("   CO2 (M1 load-aware): {} kg (Cost: {} VND)",
+                    totalCo2KgLoadAware, (long) co2CostVndLoadAware.doubleValue());
+        }
         log.info("   Vehicles: {} | Orders: {} / {} | Load util: {}% | Time util: {}%",
                 vehiclesUsed,
                 ordersServed,
@@ -174,6 +215,15 @@ public class SolutionMetricsCalculator {
                 String.format("%.1f", avgTimeUtil));
 
         return metrics;
+    }
+
+    private static double rawDemandOf(TourActivity activity, OptimizationContext context) {
+        if (activity instanceof TourActivity.JobActivity jobAct) {
+            String orderId = jobAct.getJob().getId().replace("order-", "");
+            Order orderDTO = context.orderDTOs().get(Long.parseLong(orderId));
+            return orderDTO != null && orderDTO.getDemand() != null ? orderDTO.getDemand() : 0.0;
+        }
+        return 0.0;
     }
 
     /**

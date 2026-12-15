@@ -153,3 +153,22 @@ Full engine test suite & pinned-law verification:
 4. **Parameter provenance:** `delta` values come from UK DESNZ 2025 v1 class averages (`LITERATURE.md` §5.1–§5.3); van (`0.067`, sensitivity `0.054`/`0.079`) and motorcycle (`0.0` primary, `0.10` `HYPOTHESIS`) carry explicit epistemic caveats. All `12.3` dummy factors are excluded (`EXPERIMENT_PROTOCOL.md` §9.1).
 5. **Vehicle-switch insertion approximation:** During `jsprit` insertion search across a non-empty route when `iFacts.getNewVehicle()` switches vehicle types or start depots, `ArrivalDistanceUpdater` stores $A_i$ computed using the current route's vehicle/start depot, whereas `LoadAwareSolutionCostCalculator` evaluates the full candidate solution exactly.
 6. **jsprit internal noise scaling:** `Jsprit.java` still computes its internal `maxCosts` (used for insertion noise and ruin-worst noise) via `AvgServiceAndShipmentDistance`; only the objective's `unassigned` and `break` penalty base uses sentinel-filtered `computePenaltyBase`.
+
+---
+
+## 7. Live-path metrics (2026-12-15)
+
+Phase 4A exposes M1 load-aware CO₂ reporting on the live `GVRP_Engine_API` metrics path additively, without changing `totalCo2Kg` or `co2CostVnd` (which remain M0 byte-for-byte) and without modifying `GVRP_Entry_API` or `SolutionConverter` callback payloads:
+
+- **`SolutionMetrics` additive fields:**
+  - `emissionModel` (`String`, `"M0"` or `"M1"`, always populated by `SolutionMetricsCalculator`),
+  - `totalCo2KgLoadAware` (`Double`, kg CO₂; `null` unless `M1_LOAD_DEPENDENT` is active),
+  - `co2CostVndLoadAware` (`Double`, VND; `null` unless `M1_LOAD_DEPENDENT` is active).
+- **Shared M1 parameter resolution (`LoadDependentEmissionWiring`):** `isM1Active(config)`, `resolveDelta(vt, config)`, `forScaledCapacity(vt, config)` (for jsprit solver scaling by `DEMAND_SCALE = 10`), and `forRawCapacity(vt, config)` (for unscaled post-solve metrics). Missing vehicle type entries in `loadEmissionDeltaByVehicleTypeId` resolve to `delta = 0.0`, contributing M0 emissions.
+- **Independent arc-form metrics calculation (`SolutionMetricsCalculator`):**
+  - Preserves the 3-argument `calculate(solution, context, matrix)` signature (`emissionModel = "M0"`, load-aware fields `null`) and adds `calculate(solution, context, matrix, config)` wired from both `OptimizationService.optimizeSingleObjective` and `OptimizationService.optimizeMultiObjective`.
+  - When M1 is active, accumulates per-route CO₂ via `LoadDependentEmission.routeGramsArcForm(double[] arcDistancesMeters, double[] demandsInVisitOrder)` using the exact matrix distances from the route distance loop and raw unscaled `Order.demand` values (computed via backward suffix sums), independently cross-checking the solver's closed-form objective. Logs one additional aggregate `CO2 (M1 load-aware)` line without order or customer data.
+- **Callback boundary (`GVRP_Entry_API`):** Static inspection shows `GVRP_Entry_API`'s `WebConfig.objectMapper()` instantiates `new ObjectMapper()` directly (default `FAIL_ON_UNKNOWN_PROPERTIES = true`) and `EngineCallbackRequest.*` DTOs do not carry `@JsonIgnoreProperties(ignoreUnknown = true)`. `SolutionConverter` is therefore kept unchanged in Phase 4A so completion callbacks are not rejected.
+- **Verification (`VERIFIED`):**
+  - `LoadAwareMetricsTest` (`6`), `LoadDependentEmissionTest` (`3`), `LoadEmissionProductionWiringTest` (`2`), `LoadEmissionSolverIntegrationTest` (`4`), `SolutionMetricsCalculatorTest` (`1`): `16` run, `0` failures, `0` errors, `0` skipped.
+  - `MeasuredLawsTest`: `25` run, `0` failures, `0` errors, `0` skipped.
