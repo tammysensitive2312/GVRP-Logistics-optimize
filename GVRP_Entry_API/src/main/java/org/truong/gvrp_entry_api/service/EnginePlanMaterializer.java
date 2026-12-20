@@ -12,6 +12,7 @@ import org.truong.gvrp_entry_api.entity.Solution;
 import org.truong.gvrp_entry_api.entity.UnassignedOrder;
 import org.truong.gvrp_entry_api.entity.Vehicle;
 import org.truong.gvrp_entry_api.mapper.GeometryMapper;
+import org.truong.gvrp_entry_api.service.lez.RouteComplianceService;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -91,6 +92,14 @@ public class EnginePlanMaterializer {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * The engine's reason code when Entry knows it (LEZ-002 design §6); any other value
+     * is dropped so the engine cannot write arbitrary codes into {@code reason_code}.
+     */
+    static String knownEngineReasonCode(String code) {
+        return code != null && RouteComplianceService.ENGINE_REASON_CODES.contains(code) ? code : null;
+    }
+
     public List<UnassignedOrder> buildUnassignedOrder(Solution solution, List<EngineCallbackRequest.UnassignedOrderData> solutionData, Map<Long, Order> orderMap) {
         return solutionData.stream()
                 .map(uaData -> {
@@ -100,6 +109,7 @@ public class EnginePlanMaterializer {
                             .solution(solution)
                             .order(order)
                             .reason(uaData.getReason())
+                            .reasonCode(knownEngineReasonCode(uaData.getReasonCode()))
                             .build();
                 })
                 .filter(Objects::nonNull)

@@ -159,6 +159,32 @@ public class CompiledRestrictions {
         public boolean isAllDay() {
             return ZoneVerdict.Kind.ALL_DAY.name().equals(kind);
         }
+
+        /**
+         * True when the solver may plan the vehicle inside the zone at some hour
+         * (LEZ-002 BR-085): not banned all day, and the verdict does not depend on
+         * missing vehicle data. Mirrors {@link ComplianceChecker}, which reports
+         * {@code LEZ_DATA_MISSING} at any hour for a restricted verdict with missing
+         * attributes. Not a bean property, so the snapshot JSON and its hash are unchanged.
+         */
+        @JsonIgnore
+        public boolean mayEnter() {
+            boolean dataMissing = missingAttributes != null && !missingAttributes.isEmpty();
+            return !isAllDay() && !(hasForbiddenHours() && dataMissing);
+        }
+
+        /**
+         * True when the vehicle may enter the zone but not at every hour: the forbidden
+         * minutes the solver must respect (LEZ-002 REQ-001). Not a bean property.
+         */
+        @JsonIgnore
+        public boolean timeRestricted() {
+            return mayEnter() && hasForbiddenHours();
+        }
+
+        private boolean hasForbiddenHours() {
+            return forbidden != null && !forbidden.isEmpty();
+        }
     }
 
     /** A vehicle that cannot run on the service date because of where it is parked. */

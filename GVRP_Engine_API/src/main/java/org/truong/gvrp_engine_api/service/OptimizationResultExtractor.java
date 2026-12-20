@@ -37,6 +37,15 @@ public class OptimizationResultExtractor {
             VehicleRoutingProblemSolution solution,
             OptimizationContext context,
             java.util.Map<String, String> diagnoses) {
+        return extractUnassignedOrders(solution, context, diagnoses, java.util.Map.of());
+    }
+
+    /** As above, with machine-readable screening codes by job id (LEZ-002). */
+    public static List<UnassignedOrder> extractUnassignedOrders(
+            VehicleRoutingProblemSolution solution,
+            OptimizationContext context,
+            java.util.Map<String, String> diagnoses,
+            java.util.Map<String, String> codes) {
 
         List<UnassignedOrder> unassignedOrders = new ArrayList<>();
 
@@ -50,6 +59,7 @@ public class OptimizationResultExtractor {
                 unassigned.setOrderCode(orderDTO.getOrderCode());
                 unassigned.setReason(diagnoses.getOrDefault(job.getId(),
                         UnassignedOrderDiagnosticService.UNKNOWN));
+                unassigned.setReasonCode(codes.get(job.getId()));
                 unassignedOrders.add(unassigned);
 
                 log.debug("⚠️  Unassigned Order: {}", orderDTO.getOrderCode());

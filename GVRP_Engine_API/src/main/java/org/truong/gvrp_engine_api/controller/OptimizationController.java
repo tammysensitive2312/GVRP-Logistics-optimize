@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import org.truong.gvrp_engine_api.lez.LezTimeRules;
 import org.truong.gvrp_engine_api.config.EngineLimits;
 import org.truong.gvrp_engine_api.job.JobRegistry;
 import org.truong.gvrp_engine_api.model.EngineOptimizationRequest;
@@ -74,6 +75,8 @@ public class OptimizationController {
         }
 
         validateLimits(request);
+        // LEZ-002: malformed time-of-day restrictions are refused before queueing (400).
+        LezTimeRules.validate(request);
 
         // Validate coordinates
         for (var order : request.getOrders()) {

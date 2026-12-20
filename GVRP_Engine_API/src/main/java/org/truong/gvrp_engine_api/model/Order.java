@@ -24,4 +24,10 @@ public class Order {
      * Absent or empty leaves the problem exactly as before.
      */
     private Set<String> lezSkills = new LinkedHashSet<>();
+
+    /**
+     * Keys of the zones the order lies in where some vehicle of the request is
+     * restricted by time of day (LEZ-002); empty otherwise.
+     */
+    private Set<String> lezZones = new LinkedHashSet<>();
 }

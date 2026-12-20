@@ -43,6 +43,15 @@ public class RouteComplianceService {
     /** Machine-readable reason stored on an LEZ-unassigned order (design §16.2-2). */
     public static final String LEZ_NO_COMPLIANT_VEHICLE = "LEZ_NO_COMPLIANT_VEHICLE";
 
+    /**
+     * Engine screening code (LEZ-002 BR-086): every vehicle able to serve the order is
+     * restricted by time of day in one of its zones and no schedule was found.
+     */
+    public static final String LEZ_TIME_RESTRICTED = "LEZ_TIME_RESTRICTED";
+
+    /** Reason codes Entry accepts from the engine; any other engine code is not stored. */
+    public static final Set<String> ENGINE_REASON_CODES = Set.of(LEZ_TIME_RESTRICTED);
+
     private final RestrictionCompiler restrictionCompiler;
     private final ObjectMapper objectMapper;
 
@@ -269,8 +278,9 @@ public class RouteComplianceService {
 
     /**
      * True when no vehicle of the request carries every LEZ skill of the order,
-     * i.e. some zone of the order bans every vehicle all day. Unusable vehicles
-     * are not part of the request.
+     * i.e. in some zone of the order every vehicle is banned all day or depends on
+     * missing vehicle data ({@link CompiledRestrictions.VehicleRestriction#mayEnter()},
+     * LEZ-002 BR-085). Unusable vehicles are not part of the request.
      */
     public static boolean noCompliantVehicle(CompiledRestrictions restrictions, Long orderId) {
         if (restrictions == null || !restrictions.hasZones()) {
@@ -291,7 +301,7 @@ public class RouteComplianceService {
             boolean compliant = true;
             for (String key : keys) {
                 CompiledRestrictions.VehicleRestriction restriction = restrictions.restriction(vehicleId, key);
-                if (restriction == null || restriction.isAllDay()) {
+                if (restriction == null || !restriction.mayEnter()) {
                     compliant = false;
                     break;
                 }
@@ -316,6 +326,41 @@ public class RouteComplianceService {
                         .orElse(key))
                 .map(label -> "\"" + label + "\"")
                 .collect(Collectors.joining(", "));
+    }
+
+    /**
+     * Human reason for {@link #LEZ_TIME_RESTRICTED} naming the order's zones where some
+     * usable vehicle is restricted by time of day; null when there is no such zone, so
+     * the caller keeps the engine's text (LEZ-002 design §6).
+     */
+    public static String timeRestrictedReason(CompiledRestrictions restrictions, Long orderId) {
+        if (restrictions == null || !restrictions.hasZones()) {
+            return null;
+        }
+        Set<Long> unusable = restrictions.unusableVehicleIds();
+        List<CompiledRestrictions.CompiledZone> zones =
+                restrictions.getZones() != null ? restrictions.getZones() : List.of();
+        List<String> labels = new ArrayList<>();
+        for (String key : restrictions.orderZoneKeys(orderId)) {
+            boolean timeRestricted = restrictions.getVehicleRestrictions() != null
+                    && restrictions.getVehicleRestrictions().stream()
+                    .anyMatch(restriction -> key.equals(restriction.getZoneKey())
+                            && !unusable.contains(restriction.getVehicleId())
+                            && restriction.timeRestricted());
+            if (timeRestricted) {
+                labels.add("\"" + zones.stream()
+                        .filter(zone -> key.equals(zone.getKey()))
+                        .findFirst()
+                        .map(ComplianceChecker::label)
+                        .orElse(key) + "\"");
+            }
+        }
+        if (labels.isEmpty()) {
+            return null;
+        }
+        return "Every vehicle able to serve this order is barred from zone " + String.join(", ", labels)
+                + " during part of the day, and the planner found no schedule outside those hours"
+                + " within the order's time window and the vehicles' working hours";
     }
 
     // ---------- helpers ----------

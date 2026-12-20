@@ -1,0 +1,41 @@
+@startuml
+!include ../../../_shared/puml-flow-theme.puml
+participant "OptimizationJobService\n(Entry)" as JOB
+participant "RestrictionCompiler" as RC
+participant "LezEnginePayload" as PAY
+participant "OptimizationService\n(Engine)" as ENG
+participant "jsprit search" as JS
+participant "LezTimeWindowConstraint\n+ LezRouteRepair" as LEZ
+participant "LezPostSolve" as POST
+participant "OptimizationCallbackService\n(Entry)" as CB
+
+title D07 S-3 Time-of-day zone restrictions in the solver (LEZ-002)
+
+== Submission ==
+JOB -> RC: compile(branch, service date, vehicles, orders)
+RC --> JOB: CompiledRestrictions (verdict per vehicle and zone)
+JOB -> PAY: skills, lez_forbidden, lez_zones
+PAY --> JOB: skill only when mayEnter();\nforbidden minutes for PARTIAL zones;\nzone keys of orders and depots\nin those zones only
+JOB -> ENG: POST /api/v1/optimization (after commit)
+ENG -> ENG: LezTimeRules.validate (400 if malformed)
+
+== Search (only when LezTimeRules.isActive) ==
+ENG -> JS: build algorithm with the LEZ constraint;\nadd LezRouteRepair after build
+loop every insertion check of a restricted vehicle
+  JS -> LEZ: fulfilled(candidate route)
+  LEZ --> JS: FULFILLED if an earliest compliant\ndeparture d* exists, else NOT_FULFILLED
+end
+loop every ruin-and-recreate step
+  JS -> LEZ: informInsertionStarts(routes, jobs to insert)
+  LEZ --> JS: remove offending jobs of LEZ-infeasible\nroutes; add them to the jobs to insert
+end
+
+== Post-solve (every returned solution) ==
+ENG -> POST: apply d* (setVehicleAndDepartureTime\n+ UpdateActivityTimes)
+POST -> POST: assert presence model on the\nrecomputed times (throw on violation)
+ENG -> ENG: metrics, extraction, diagnosis\n(LEZ_TIME_RESTRICTED when every eligible\nvehicle is time-restricted in the order's zone)
+
+== Callback ==
+ENG -> CB: complete (routes with delayed departure,\nunassigned reason_code)
+CB -> CB: keep allow-listed codes; LEZ_NO_COMPLIANT_VEHICLE\nwins; rewrite LEZ_TIME_RESTRICTED text with zone names;\ncertify routes with the job snapshot (ComplianceChecker)
+@enduml

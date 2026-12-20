@@ -21,6 +21,7 @@ import org.truong.gvrp_entry_api.exception.ResourceConflictException;
 import org.truong.gvrp_entry_api.exception.ResourceNotFoundException;
 import org.truong.gvrp_entry_api.service.integration.external_api.EngineApiClient;
 import org.truong.gvrp_entry_api.service.lez.CompiledRestrictions;
+import org.truong.gvrp_entry_api.service.lez.LezEnginePayload;
 import org.truong.gvrp_entry_api.service.lez.RestrictionCompiler;
 import org.truong.gvrp_entry_api.mapper.*;
 import org.truong.gvrp_entry_api.repository.*;
@@ -306,15 +307,16 @@ public class OptimizationJobService {
         request.setDepots(depotDTOs);
 
         List<EngineOrderDTO> orderDTOs = orders.stream().map(orderMapper::toEngineDTO).toList();
-        applyOrderLezSkills(orderDTOs, restrictions);
         request.setOrders(orderDTOs);
 
         List<EngineVehicleTypeDTO> typeDTOs = vehicleTypes.stream().map(vehicleTypeMapper::toEngineDTO).toList();
         request.setVehicleTypes(typeDTOs);
 
         List<EngineVehicleDTO> vehicleDTOs = vehicles.stream().map(vehicleMapper::toEngineDTO).toList();
-        applyVehicleLezSkills(vehicleDTOs, restrictions);
         request.setVehicles(vehicleDTOs);
+
+        // LEZ skills, and the time-of-day restrictions of LEZ-002 (design §2).
+        LezEnginePayload.apply(orderDTOs, vehicleDTOs, depotDTOs, restrictions);
 
         EngineOptimizationRequest.OptimizationConfig engineConfig =
                 optimizationConfigMapper.toEngineConfig(userPreferences);
@@ -378,34 +380,6 @@ public class OptimizationJobService {
         }
         for (T entity : entities) {
             requireBranchOwnership(branchIdExtractor.apply(entity), callerBranchId, resource);
-        }
-    }
-
-    /** {@code LEZ_<key>} on every order inside zone {@code key} (design §5.1). */
-    private void applyOrderLezSkills(List<EngineOrderDTO> orders, CompiledRestrictions restrictions) {
-        if (!restrictions.hasZones()) {
-            return;
-        }
-        for (EngineOrderDTO order : orders) {
-            for (String key : restrictions.orderZoneKeys(order.getId())) {
-                order.getLezSkills().add(CompiledRestrictions.skillOf(key));
-            }
-        }
-    }
-
-    /** {@code LEZ_<key>} on every vehicle not banned all day in zone {@code key} (design §5.1). */
-    private void applyVehicleLezSkills(List<EngineVehicleDTO> vehicles, CompiledRestrictions restrictions) {
-        if (!restrictions.hasZones()) {
-            return;
-        }
-        for (EngineVehicleDTO vehicle : vehicles) {
-            for (CompiledRestrictions.CompiledZone zone : restrictions.getZones()) {
-                CompiledRestrictions.VehicleRestriction restriction =
-                        restrictions.restriction(vehicle.getId(), zone.getKey());
-                if (restriction != null && !restriction.isAllDay()) {
-                    vehicle.getLezSkills().add(CompiledRestrictions.skillOf(zone.getKey()));
-                }
-            }
         }
     }
 
