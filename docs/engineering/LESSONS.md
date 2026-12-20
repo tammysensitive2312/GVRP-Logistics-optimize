@@ -238,3 +238,15 @@ values in the git-ignored `application-local.properties` (template:
 `local`), and run `node tools/check-secrets.mjs` before committing. Check flags
 with `git ls-files -v | grep "^S"`. To compare secret values, compare hashes,
 never print them (L-2026-017).
+
+## L-2026-020 — Engine tests call private `OptimizationService` methods by reflection
+Date: 2026-12-17
+Source: work-items/LEZ-002/verification.md
+Applies to: GVRP_Engine_API `OptimizationService` signature changes
+Status: ACTIVE
+Lesson: `LoadEmissionProductionWiringTest` and `MaxDistanceRegressionTest` call
+the private `createAlgorithm(vrp, context, config, clusters, handle)` by reflection.
+Compilation therefore passes when its signature changes, and only the test run
+fails with `NoSuchMethodException`. Keep the old signature as a delegating
+overload (tests must not be edited, AGENTS.md §14). Search the tests for
+`getDeclaredMethod` before changing a private signature.

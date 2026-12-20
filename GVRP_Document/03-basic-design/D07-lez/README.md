@@ -78,6 +78,36 @@ vehicles unusable because their depot lies in a zone that bans them all day, and
 `ZONE_TRANSIT`, `LEZ_GEOMETRY_MISSING`, `LEZ_DATA_MISSING`. User-facing details name the zone by its
 name, not by its key. Statuses: `state-lez-status.puml`.
 
+### 3.1 Solver enforcement of time-of-day restrictions (LEZ-002)
+
+Since LEZ-002 the engine plans around a `PARTIAL` verdict instead of leaving it to the post-solve check.
+
+* **Payload** (`LezEnginePayload`). A vehicle that may enter a zone at some hour gets the zone skill. A
+  vehicle restricted by time of day also gets `lez_forbidden {zone_key: [[start_min, end_min], ...]}`, and
+  the orders and depots inside such zones get `lez_zones`. Fields are omitted when empty, so a job without
+  `PARTIAL` verdicts sends the previous payload. A verdict that depends on a missing legal attribute gives
+  neither skill nor window: the solver treats the zone as closed to that vehicle (BR-085).
+* **Presence model** (BR-084). A restricted vehicle counts as present in a zone during: the start depot
+  instant when the depot is inside, every in-zone stop from arrival to departure (waiting for the order's
+  time window included), every leg into or out of an in-zone stop, and the end depot instant. A presence
+  `[A, D]` conflicts with a forbidden interval `[S, E)` when `A < E && S <= D`. This test is strictly
+  stronger than the checker's, so a plan the engine accepts also passes `ComplianceChecker`. Presence at or
+  after 24:00 inside a restricted zone is refused (fail closed).
+* **Timing.** The route may leave its depot later than the vehicle's earliest start (08:00). It does not
+  wait at intermediate stops. `LezRouteScheduler` finds the earliest compliant departure by exact jumps.
+  A jsprit hard activity constraint (`LezTimeWindowConstraint`) accepts an insertion only when such a
+  departure exists. `LezRouteRepair` removes the offending job from routes that a ruin made infeasible.
+  After the search, `LezPostSolve` applies the departures, recomputes the times and checks every route
+  again; a violation fails the job.
+* **Unassigned reason** (BR-086). When every vehicle able to carry an unassigned in-zone order is
+  time-restricted there, the engine sends `reason_code = LEZ_TIME_RESTRICTED`. Entry stores only codes it
+  knows and rewrites the reason with zone names. `LEZ_NO_COMPLIANT_VEHICLE` takes precedence.
+* **Limitations.** A leg between two stops outside the zone that only crosses it is not seen by the solver.
+  It remains a post-solve `ZONE_TRANSIT` finding. jsprit's objective ignores the departure delay, and
+  travel times do not depend on the hour. Deploy the engine before Entry: Entry rejects unknown callback
+  fields (KI-037).
+* Diagrams: `diagrams/sequence-lez-time-solver.puml`, `diagrams/activity-lez-departure-search.puml`.
+
 ---
 
 ## 4. Errors

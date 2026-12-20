@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "id": "LEZ-002",
+  "title": "LEZ P2: time-of-day zone restrictions enforced by the route solver",
+  "type": "business_feature",
+  "profile": "full",
+  "qa_tier": "targeted",
+  "domains": [
+    "D04",
+    "D07",
+    "D08"
+  ],
+  "affected_paths": [
+    "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/lez",
+    "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/model/Order.java",
+    "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/model/Depot.java",
+    "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/model/Vehicle.java",
+    "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/model/UnassignedOrder.java",
+    "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/service/OptimizationService.java",
+    "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/service/OptimizationResultExtractor.java",
+    "GVRP_Engine_API/src/main/java/org/truong/gvrp_engine_api/service/UnassignedOrderDiagnosticService.java",
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/dto/request/EngineOrderDTO.java",
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/dto/request/EngineDepotDTO.java",
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/dto/request/EngineVehicleDTO.java",
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/dto/request/EngineCallbackRequest.java",
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/service/OptimizationJobService.java",
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/service/OptimizationCallbackService.java",
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/service/EnginePlanMaterializer.java",
+    "GVRP_Entry_API/src/main/java/org/truong/gvrp_entry_api/service/lez"
+  ],
+  "doc_targets": [
+    "GVRP_Document/03-basic-design/D07-lez/README.md",
+    "GVRP_Document/03-basic-design/D04-planning/README.md",
+    "GVRP_Document/03-basic-design/D08-engine/README.md",
+    "GVRP_Document/01-requirements/03-business-rules.md",
+    "GVRP_Document/04-test-design/test-cases.csv"
+  ],
+  "tenant_isolation": {
+    "applicable": true,
+    "notes": "No new endpoint, repository query or stored table. The engine payload fields are derived from RestrictionCompiler.compile(branchId, ...) for the caller's branch only, and the callback reason uses the job's own lez_snapshot after the existing SEC-013 branch check. No cross-branch data path is added; existing cross-branch tests stay the guard."
+  },
+  "intended": {
+    "background": "LEZ-001 (P1) enforces all-day zone bans in the solver through skills, but time-of-day (PARTIAL) restrictions reach only the post-solve ComplianceChecker, so plans for time-restricted vehicles can come back as VIOLATION and be refused at send. LEZ-001 decision D3 made the solver enforcement of time windows (LEZ-R07) a separate linked run.",
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "summary": "Entry sends the engine, per vehicle, the forbidden minute intervals of every zone where it is PARTIAL, and per order and depot the zone keys it lies in; jobs without zones send the previous payload."
+      },
+      {
+        "id": "REQ-002",
+        "summary": "The solver never returns a route in which a time-restricted vehicle is in a zone during a forbidden interval under the checker's presence model (in-zone stop, legs into and out of it, depot in zone at departure and return); a route may leave its depot later to wait out a forbidden interval."
+      },
+      {
+        "id": "REQ-003",
+        "summary": "A vehicle whose zone verdict depends on a missing legal attribute is not allowed in that zone by the solver."
+      },
+      {
+        "id": "REQ-004",
+        "summary": "An in-zone order left unassigned because every vehicle that could carry it is time-restricted in its zone gets reason code LEZ_TIME_RESTRICTED naming the zone."
+      },
+      {
+        "id": "REQ-005",
+        "summary": "The engine fails loudly instead of returning a plan that breaks REQ-002 (post-solve assertion)."
+      },
+      {
+        "id": "REQ-006",
+        "summary": "The documentation states which legs the solver guards and which remain a post-solve ZONE_TRANSIT finding."
+      }
+    ],
+    "business_rules": [
+      {
+        "id": "BR-084",
+        "rule": "A vehicle with a time-of-day restriction in a zone is planned there only outside its forbidden intervals. Presence counts an in-zone stop from arrival to departure, the legs into and out of it, and a depot inside the zone at the route's departure and return instants. The route may leave its depot later than the vehicle's earliest start; it does not wait at intermediate stops."
+      },
+      {
+        "id": "BR-085",
+        "rule": "A vehicle whose zone verdict depends on a missing legal attribute is not allowed in that zone by the solver (no LEZ skill, no time window)."
+      },
+      {
+        "id": "BR-086",
+        "rule": "An in-zone order that the solver leaves unassigned while every vehicle able to carry it is time-restricted in one of its zones gets reason code LEZ_TIME_RESTRICTED naming the zone(s); LEZ_NO_COMPLIANT_VEHICLE takes precedence when no vehicle may enter at all."
+      }
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC-001",
+        "requirement_id": "REQ-001",
+        "given": "Zone Z1 where vehicle V1 is PARTIAL with forbidden 06:00-09:00, an order inside Z1 and a depot inside Z1",
+        "when": "Entry builds the engine payload",
+        "then": "the order and the depot carry lez_zones [Z1], V1 carries lez_forbidden {Z1: [[360,540]]} and the skill LEZ_Z1; vehicles that are ALLOWED or ALL_DAY carry no lez_forbidden; a job without zones carries none of the new fields"
+      },
+      {
+        "id": "AC-002",
+        "requirement_id": "REQ-002",
+        "given": "Vehicle V1 PARTIAL in Z1 with forbidden 08:00-10:00, a depot outside Z1 and an order inside Z1 without a time window",
+        "when": "the engine solves",
+        "then": "V1 serves the order, its route leaves the depot so that the leg into the order starts at or after 10:00, and the reported times pass the presence check"
+      },
+      {
+        "id": "AC-003",
+        "requirement_id": "REQ-002",
+        "given": "V1 PARTIAL in Z1 with forbidden 08:00-10:00, V2 allowed in Z1 and an in-zone order with time window 08:00-09:00",
+        "when": "the engine solves",
+        "then": "the order is served by V2"
+      },
+      {
+        "id": "AC-004",
+        "requirement_id": "REQ-004",
+        "given": "only V1 PARTIAL in Z1 with forbidden 08:00-10:00 and an in-zone order with time window 08:00-09:00",
+        "when": "the engine solves",
+        "then": "the order is unassigned with reason code LEZ_TIME_RESTRICTED"
+      },
+      {
+        "id": "AC-005",
+        "requirement_id": "REQ-002",
+        "given": "a depot inside Z1, V1 PARTIAL in Z1 with forbidden 08:00-09:00 and one order outside Z1",
+        "when": "the engine solves",
+        "then": "the route departs at or after 09:00 and returns to the depot outside the forbidden interval"
+      },
+      {
+        "id": "AC-006",
+        "requirement_id": "REQ-002",
+        "given": "an instance with in-zone and out-of-zone orders, two peak-hour-restricted vehicles and one unrestricted vehicle",
+        "when": "the engine runs a full ruin-and-recreate search",
+        "then": "every returned route passes the presence check and the post-solve assertion does not fire"
+      },
+      {
+        "id": "AC-007",
+        "requirement_id": "REQ-003",
+        "given": "V1 PARTIAL in Z1 with a missing legal attribute",
+        "when": "Entry builds the engine payload and an in-zone order has no other compliant vehicle",
+        "then": "V1 has neither LEZ_Z1 nor a forbidden entry for Z1, and the unassigned order gets LEZ_NO_COMPLIANT_VEHICLE"
+      },
+      {
+        "id": "AC-008",
+        "requirement_id": "REQ-004",
+        "given": "an engine callback with an unassigned in-zone order carrying reason_code LEZ_TIME_RESTRICTED",
+        "when": "Entry stores the solution",
+        "then": "the unassigned row keeps code LEZ_TIME_RESTRICTED with a reason naming the zone, an unknown engine code is not stored, and LEZ_NO_COMPLIANT_VEHICLE still wins when no vehicle may enter"
+      },
+      {
+        "id": "AC-009",
+        "requirement_id": "REQ-005",
+        "given": "a solved route that puts a time-restricted vehicle in its zone during a forbidden interval",
+        "when": "the post-solve assertion runs",
+        "then": "it throws IllegalStateException naming the vehicle and the zone"
+      },
+      {
+        "id": "AC-010",
+        "requirement_id": "REQ-001",
+        "given": "a job without zones or without PARTIAL verdicts",
+        "when": "the engine builds the algorithm",
+        "then": "no LEZ time constraint or repair listener is installed and the existing engine tests pass unchanged"
+      },
+      {
+        "id": "AC-011",
+        "requirement_id": "REQ-006",
+        "given": "the D07 basic design",
+        "when": "a reader looks up solver enforcement",
+        "then": "it states the guarded presence elements, the delayed depot departure and that a leg between two stops outside the zone remains a post-solve ZONE_TRANSIT finding"
+      }
+    ],
+    "out_of_scope": [
+      "Avoidance routing around zones and leg geometry inside the solver (LEZ-R17, P3)",
+      "Compliance reporting and the LEZ on/off experiment (LEZ-R18, P4)",
+      "Changes to ComplianceChecker, the send guard, the evaluate endpoint for manual edits and the client",
+      "Waiting at intermediate stops outside a zone",
+      "Database migrations",
+      "Changes to existing tests"
+    ]
+  },
+  "spec_lock": {
+    "spec_sha256": "937aa35d4562efc2df7f5ed99a3e4e15330ab9fee281134a108d4f0858907fb5",
+    "locked_at_revision": 2,
+    "change_approvals": []
+  },
+  "impact": {
+    "affected_apis": [
+      "Engine POST /api/v1/optimization request: lez_zones on orders and depots, lez_forbidden on vehicles",
+      "Engine completion callback: optional reason_code on unassigned orders"
+    ],
+    "db_migration": "none",
+    "dependencies": [
+      "LEZ-001"
+    ],
+    "integration_group": "lez"
+  },
+  "implementation": {
+    "status": "completed",
+    "commit": null,
+    "basic_test_evidence": [
+      "work-items/LEZ-002/verification.md"
+    ],
+    "linked_test_cases": [
+      "TC-D07-034",
+      "TC-D07-035",
+      "TC-D07-036",
+      "TC-D07-037",
+      "TC-D07-038",
+      "TC-D07-039",
+      "TC-D07-040",
+      "TC-D07-041",
+      "TC-D07-042",
+      "TC-D07-043"
+    ]
+  },
+  "qa": {
+    "status": "pending",
+    "last_qa_run_id": null,
+    "last_qa_commit": null,
+    "verdict": null,
+    "open_defects": []
+  }
+}

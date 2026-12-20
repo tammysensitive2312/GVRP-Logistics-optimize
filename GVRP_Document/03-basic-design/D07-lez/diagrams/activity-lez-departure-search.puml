@@ -1,0 +1,23 @@
+@startuml
+!include ../../../_shared/puml-flow-theme.puml
+title D07 A-1 Earliest compliant departure of one route (LEZ-002)
+
+start
+:d = vehicle earliest start (08:00);
+repeat
+  :simulate the route at d with jsprit arithmetic\narr = prevEnd + travel; start = max(arr, twStart);\nend = start + service; also the no-wait clock nw;
+  if (an arrival is after its time-window end,\nthe end-depot arrival is after latestArrival,\nor a relevant presence reaches 24:00?) then (yes)
+    :INFEASIBLE\n(offending job per design 5.2);
+    stop
+  endif
+  :collect violating elements x:\npresence [A, D] of a stop, a leg touching the zone\nor a depot point, with A < E and S <= D\nfor a forbidden window [S, E);
+  if (any violation?) then (no)
+    :FEASIBLE, d* = d;
+    stop
+  endif
+  :d = max(ceil(max over x of d + E - nw(x)), d + 1)\n(no compliant departure lies below this bound);
+repeat while (d <= latestArrival and iterations < cap?) is (yes)
+->no;
+:INFEASIBLE\n(last job of the route);
+stop
+@enduml

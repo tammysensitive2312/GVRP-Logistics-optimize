@@ -164,6 +164,11 @@ public class EngineCallbackRequest {
         private Long orderId;
         private String orderCode;
         private String reason;
+        /**
+         * Engine screening code, e.g. {@code LEZ_TIME_RESTRICTED} (LEZ-002); absent for
+         * ordinary reasons. Only codes Entry knows are stored.
+         */
+        private String reasonCode;
     }
 
     /**

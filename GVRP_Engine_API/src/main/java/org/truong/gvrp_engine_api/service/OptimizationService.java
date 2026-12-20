@@ -24,6 +24,11 @@ import com.graphhopper.jsprit.core.util.Solutions;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
+import org.truong.gvrp_engine_api.lez.LezPostSolve;
+import org.truong.gvrp_engine_api.lez.LezRouteRepair;
+import org.truong.gvrp_engine_api.lez.LezRouteScheduler;
+import org.truong.gvrp_engine_api.lez.LezTimeRules;
+import org.truong.gvrp_engine_api.lez.LezTimeWindowConstraint;
 import org.truong.gvrp_engine_api.distance_matrix.*;
 import org.truong.gvrp_engine_api.emission.LoadDependentEmission;
 import org.truong.gvrp_engine_api.emission.LoadDependentEmissionWiring;
@@ -159,10 +164,13 @@ public class OptimizationService {
         MatrixMask mask = MatrixMask.fromClusters(context, clusterAssignment);
         DistanceTimeMatrix matrix = calculateDistanceMatrix(context, mask, handle);
 
+        // Time-of-day zone restrictions (LEZ-002); LezTimeRules.none() when the job has none.
+        LezTimeRules lezRules = LezTimeRules.from(request);
+
         if (Boolean.TRUE.equals(config.getEnableParetoAnalysis())) {
-            return optimizeMultiObjective(context, matrix, config, request, clusterAssignment, handle);
+            return optimizeMultiObjective(context, matrix, config, request, clusterAssignment, handle, lezRules);
         }
-        return optimizeSingleObjective(context, matrix, config, request, clusterAssignment, handle);
+        return optimizeSingleObjective(context, matrix, config, request, clusterAssignment, handle, lezRules);
     }
 
     /**
@@ -302,13 +310,14 @@ public class OptimizationService {
             OptimizationConfig config,
             EngineOptimizationRequest request,
             Map<String, Integer> clusterAssignment,
-            JobRegistry.JobHandle handle) {
+            JobRegistry.JobHandle handle,
+            LezTimeRules lezRules) {
 
         // Build GREEN VRP
         VehicleRoutingProblem vrp = buildGreenVRP(context, matrix, config);
 
         // Create and run algorithm
-        VehicleRoutingAlgorithm algorithm = createAlgorithm(vrp, context, config, clusterAssignment, handle);
+        VehicleRoutingAlgorithm algorithm = createAlgorithm(vrp, context, config, clusterAssignment, handle, lezRules);
         addProgressListener(algorithm, request.getJobId(), config, handle);
 
         handle.setPhase(JobRegistry.Phase.SOLVING);
@@ -318,6 +327,9 @@ public class OptimizationService {
         if (handle.isCancelRequested()) {
             throw new JobCancelledException("Job bị hủy trong lúc solve");
         }
+
+        // LEZ-002: earliest compliant departures, then a fail-loud presence check, before metrics.
+        LezPostSolve.applyAndAssert(bestSolution, vrp, lezRules);
 
         // FAIL-LOUD: chặn kết quả rác (cạnh sentinel lọt vào route) trước khi tính metric/gửi callback
         assertNoSentinelEdgeTraversed(bestSolution, matrix, context, request.getJobId());
@@ -343,9 +355,10 @@ public class OptimizationService {
         // Extract route details
         OptimizationResultExtractor.RouteExtractionResult routeResult = extractRouteDetails(bestSolution, context, matrix);
         fillLegGeometry(routeResult.routes());
+        UnassignedOrderDiagnosticService.Diagnoses diagnoses = UnassignedOrderDiagnosticService.diagnose(
+                vrp, bestSolution, clusterAssignment, handle::isCancelRequested, 1000, lezRules);
         List<UnassignedOrder> unassigned = extractUnassignedOrders(bestSolution, context,
-                UnassignedOrderDiagnosticService.diagnose(vrp, bestSolution,
-                        clusterAssignment, handle::isCancelRequested, 1000));
+                diagnoses.reasons(), diagnoses.codes());
 
         log.info("✅ Single optimization completed");
         log.info("   Cost: {} VND | CO2: {} kg | Vehicles: {} | Orders: {} / {}",
@@ -378,7 +391,8 @@ public class OptimizationService {
             OptimizationConfig config,
             EngineOptimizationRequest request,
             Map<String, Integer> clusterAssignment,
-            JobRegistry.JobHandle handle) {
+            JobRegistry.JobHandle handle,
+            LezTimeRules lezRules) {
 
         log.info("🎯 Running MULTI-OBJECTIVE optimization (Pareto analysis)");
 
@@ -405,7 +419,7 @@ public class OptimizationService {
             // computed once for the job (PAR-001).
             VehicleRoutingProblem vrp = buildGreenVRP(context, matrix, presetConfig);
             candidateProblems.put(point.label(), vrp);
-            VehicleRoutingAlgorithm algorithm = createAlgorithm(vrp, context, presetConfig, clusterAssignment, handle);
+            VehicleRoutingAlgorithm algorithm = createAlgorithm(vrp, context, presetConfig, clusterAssignment, handle, lezRules);
             addProgressListener(algorithm, request.getJobId(), presetConfig, handle);
             handle.setPhase(JobRegistry.Phase.SOLVING);
             Collection<VehicleRoutingProblemSolution> solutions = algorithm.searchSolutions();
@@ -414,6 +428,9 @@ public class OptimizationService {
             if (handle.isCancelRequested()) {
                 throw new JobCancelledException("Job bị hủy trong lúc solve (Pareto)");
             }
+
+            // LEZ-002: earliest compliant departures and presence check for this weight point.
+            LezPostSolve.applyAndAssert(bestSolution, vrp, lezRules);
 
             // FAIL-LOUD: chặn kết quả rác (cạnh sentinel lọt vào route)
             assertNoSentinelEdgeTraversed(bestSolution, matrix, context, request.getJobId());
@@ -477,12 +494,14 @@ public class OptimizationService {
             if (status == FrontierStatus.FRONTIER) {
                 routes = extractRouteDetails(candidate.getSolution(), context, matrix).routes();
                 fillLegGeometry(routes);
+                UnassignedOrderDiagnosticService.Diagnoses diagnoses = UnassignedOrderDiagnosticService.diagnose(
+                        candidateProblems.get(candidate.getPresetName()), candidate.getSolution(),
+                        clusterAssignment, handle::isCancelRequested, 1000, lezRules);
                 unassigned = extractUnassignedOrders(
                         candidate.getSolution(),
                         context,
-                        UnassignedOrderDiagnosticService.diagnose(
-                                candidateProblems.get(candidate.getPresetName()), candidate.getSolution(),
-                                clusterAssignment, handle::isCancelRequested, 1000)
+                        diagnoses.reasons(),
+                        diagnoses.codes()
                 );
                 if (i == selectedIndex) {
                     selectedRoutes = routes;
@@ -714,12 +733,24 @@ public class OptimizationService {
 
     // ==================== CREATE ALGORITHM ====================
 
+    /** Algorithm without time-of-day zone restrictions (signature kept for existing callers). */
     private VehicleRoutingAlgorithm createAlgorithm(
             VehicleRoutingProblem vrp,
             OptimizationContext context,
             OptimizationConfig config,
             Map<String, Integer> clusterAssignment,
             JobRegistry.JobHandle handle
+    ) {
+        return createAlgorithm(vrp, context, config, clusterAssignment, handle, LezTimeRules.none());
+    }
+
+    private VehicleRoutingAlgorithm createAlgorithm(
+            VehicleRoutingProblem vrp,
+            OptimizationContext context,
+            OptimizationConfig config,
+            Map<String, Integer> clusterAssignment,
+            JobRegistry.JobHandle handle,
+            LezTimeRules lezRules
     ) {
 
         Map<String, Double> vehicleMaxDistances = new HashMap<>();
@@ -772,6 +803,17 @@ public class OptimizationService {
             log.info("✅ Applied ClusterRoute constraint ({} vehicle/job entries)", clusterAssignment.size());
         }
 
+        // LEZ-002: time-of-day zone restrictions. Installed only when the job has some, so
+        // jobs without them run exactly the previous algorithm.
+        LezRouteScheduler lezScheduler = lezRules != null && lezRules.isActive()
+                ? new LezRouteScheduler(lezRules, vrp.getTransportCosts(), vrp.getActivityCosts())
+                : null;
+        if (lezScheduler != null) {
+            constraintManager.addConstraint(new LezTimeWindowConstraint(lezScheduler),
+                    ConstraintManager.Priority.LOW);
+            log.info("✅ Applied LEZ time-of-day constraint");
+        }
+
         if (LoadDependentEmissionWiring.isM1Active(config)) {
             double co2Weight = config.getEffectiveWeights()[1];
             double carbonPrice = GreenVRPCostCalculator.getCarbonPrice();
@@ -790,6 +832,10 @@ public class OptimizationService {
 
         builder.setStateAndConstraintManager(stateManager, constraintManager);
         VehicleRoutingAlgorithm algorithm = builder.buildAlgorithm();
+        if (lezScheduler != null) {
+            // After the build, so it runs after the StateManager the builder registered (design §5).
+            algorithm.addListener(new LezRouteRepair(lezScheduler, stateManager));
+        }
         // Stop on cancel or on the job-wide runtime cap (SEC-ENGINE-001, design D3 option B). The
         // request's timeoutSeconds stays advisory: it was never enforced, and enforcing it would
         // change every recorded result.

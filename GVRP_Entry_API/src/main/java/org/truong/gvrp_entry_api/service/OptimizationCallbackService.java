@@ -519,6 +519,14 @@ public class OptimizationCallbackService {
                 row.setReasonCode(org.truong.gvrp_entry_api.service.lez.RouteComplianceService.LEZ_NO_COMPLIANT_VEHICLE);
                 row.setReason(org.truong.gvrp_entry_api.service.lez.RouteComplianceService
                         .noCompliantVehicleReason(restrictions, orderId));
+            } else if (org.truong.gvrp_entry_api.service.lez.RouteComplianceService.LEZ_TIME_RESTRICTED
+                    .equals(row.getReasonCode())) {
+                // Engine screening (LEZ-002 BR-086): name the zones, the engine only knows keys.
+                String reason = org.truong.gvrp_entry_api.service.lez.RouteComplianceService
+                        .timeRestrictedReason(restrictions, orderId);
+                if (reason != null) {
+                    row.setReason(reason);
+                }
             }
         }
     }
