@@ -1,7 +1,11 @@
 package org.truong.gvrp_engine_api.model;
 
 import lombok.*;
+import org.truong.gvrp_engine_api.emission.EmissionModelType;
 import org.truong.gvrp_engine_api.service.GreenVRPCostCalculator;
+
+import java.util.HashMap;
+import java.util.Map;
 
 @Getter
 @Setter
@@ -26,6 +30,17 @@ public class OptimizationConfig {
      * co gia tri = tai lap. Tai lap bit-by-bit CHI dam bao khi numThreads=1.
      */
     private Long seed;
+
+    /**
+     * Opt-in emission model. null defaults to M0_DISTANCE.
+     */
+    private EmissionModelType emissionModel;
+
+    /**
+     * Optional per-vehicle-type load emission asymmetry delta in [0, 1) for M1.
+     * Missing vehicle type IDs default to 0.0.
+     */
+    private Map<Long, Double> loadEmissionDeltaByVehicleTypeId;
 
     @Deprecated
     private Double distanceWeight;
@@ -53,6 +68,10 @@ public class OptimizationConfig {
         copy.strictTimeWindows = this.strictTimeWindows;
         copy.unassignedJobPenalty = this.unassignedJobPenalty;
         copy.seed = this.seed;
+        copy.emissionModel = this.emissionModel;
+        copy.loadEmissionDeltaByVehicleTypeId = this.loadEmissionDeltaByVehicleTypeId != null
+                ? new HashMap<>(this.loadEmissionDeltaByVehicleTypeId)
+                : null;
         return copy;
     }
 }

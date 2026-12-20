@@ -29,6 +29,11 @@ public class SolutionMetrics {
     private Double totalCo2Kg;         // kg CO2 - actual emissions
     private Double co2CostVnd;         // VND - monetized CO2 cost
 
+    // Load-aware environmental metrics (M1, additive; totalCo2Kg/co2CostVnd remain M0)
+    private String emissionModel;          // "M0" or "M1"; always set by SolutionMetricsCalculator
+    private Double totalCo2KgLoadAware;    // kg CO2 (arc form); null unless M1 is active
+    private Double co2CostVndLoadAware;    // VND - monetized load-aware CO2 cost; null unless M1 is active
+
     // Operational metrics
     private Integer vehiclesUsed;
     private Integer ordersServed;

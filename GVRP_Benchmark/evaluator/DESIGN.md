@@ -1,7 +1,7 @@
 # Independent Route-Set Evaluator — Design
 
 Status: phases E1–E3 implemented (E1, E2 2026-11-05; E3 2026-11-09; `gvrp_eval` 0.1.0); E4 adapter
-and the Solomon anchor implemented 2026-11-10 (EM1 load-dependent model not started). Design date: 2026-11-04. Author: Claude Code, at the user's request
+and the Solomon anchor implemented 2026-11-10; EM1 load-dependent model implemented 2026-12-15. Design date: 2026-11-04. Author: Claude Code, at the user's request
 ("Làm bước 2" — build the independent evaluator before any core-algorithm change).
 
 Targets these open project claims (`docs/research/PROJECT_STATE.md`):
@@ -51,6 +51,7 @@ params: coordinates (wgs84|planar, required), carbon_price_vnd_per_t, emission_m
 depots[]: id, lat, lng
 vehicle_types[]: id, capacity {value, unit}, fixed_cost_vnd, cost_per_km_vnd, cost_per_hour_vnd,
         max_distance_km|null, max_duration_h|null, emission_factor {value, unit, provenance},
+        emission_load {delta, provenance}|optional (required when emission_model_id = EM1-load-linear-v1),
         skills[]
 vehicles[]: id, vehicle_type_id, start_depot_id, end_depot_id, skills[], lez_skills[],
         shift_start|null, shift_end|null   (the Engine fixes start 08:00 and end = start + max_duration_h,
@@ -141,7 +142,7 @@ Each violation is recorded as `{code, route_index, order_id|null, amount, unit}`
 | Id | Formula per route | Status |
 |---|---|---|
 | `EM0-distance-v1` | `D_km × e_g_per_km / 1000` kg. Same definition as the current report, re-implemented; null `e` is an error. | Parity model — reproduces today's definition so differences expose bugs, not model changes. |
-| `EM1-load-linear-v1` | Per leg: `D_leg × (e_empty + (e_full − e_empty) × load_leg / capacity) / 1000`, using load on board after each drop. | HYPOTHESIS until `e_empty`/`e_full` have literature provenance in `LITERATURE.md`. For sensitivity only. |
+| `EM1-load-linear-v1` | Per leg: `D_leg × (e_empty + (e_full − e_empty) × load_leg / capacity) / 1000`, using load on board after each drop (`e_empty = (1 − δ)·e_ref`, `e_full = (1 + δ)·e_ref`, `δ ∈ [0, 1)`). | Implemented (2026-12-15). Parameters locked from DESNZ 2025 v1 / `docs/research/LITERATURE.md` §5.3 (`xe tai 5 tan` primary `δ = 0.124`, sensitivity `0.067, 0.197, 0.246`). Requires `vehicle_types[].emission_load {"delta", "provenance"}` (no silent default). When `emission_load` is present, `evaluate` outputs both `co2_kg_em0` and `co2_kg_em1` per route and in totals. |
 | EV boundary | `e = 0` (tank-to-wheel) unless `ev_upstream_kg_per_kwh` and a kWh/km value are given. | The chosen boundary is written into every result row. |
 
 A result row always records `emission_model_id` and the emission-factor provenance. Note: live
@@ -211,7 +212,7 @@ An evaluator that is wrong in the same way as the solver proves nothing, so:
 | E1 | Schemas, loader with unit validation, simulation, checks 4.1–4.6, EM0, `evaluate` | Fixture + metamorphic tests pass; runs in CI `tools` job via `python -m unittest`. **Done 2026-11-05: 22 tests pass locally (Python 3.11.9).** |
 | E2 | Engine-callback and Entry-DB adapters, leg sanity 4.7, discrepancy columns | One stored Engine solution evaluated; discrepancies listed. **Done 2026-11-05: 34 tests; solutions 71, 72, 75 evaluated (EVAL-E2 observation).** |
 | E3 | `compare` with service-parity gate and multi-seed summary | A COST vs ECO comparison on branch 1000 data produces a parity-gated report. **Done 2026-11-09: 43 tests; stored goal runs compared (EVAL-E3 observation). Also reports the abatement cost (VND per kg CO2 avoided).** |
-| E4 | Solomon/Homberger adapter and anchor test; EM1 after provenance | Published distances reproduced. **Done 2026-11-10 for the anchor: 56/56 published CVRPLIB solutions reproduced exactly and feasible under their one-decimal truncation convention (EVAL-E4 observation, `tests/test_solomon_anchor.py`, 60 tests). EM1 not started (needs sourced parameters).** |
+| E4 | Solomon/Homberger adapter and anchor test; EM1 after provenance | Published distances reproduced. **Done 2026-11-10 for the anchor: 56/56 published CVRPLIB solutions reproduced exactly and feasible under their one-decimal truncation convention (EVAL-E4 observation, `tests/test_solomon_anchor.py`, 60 tests). EM1 implemented 2026-12-15 (`tests/test_emission_em1.py`).** |
 | L2 | Independent re-routing of legs | Distance difference vs GraphHopper legs reported per instance. |
 
 Only after E3 can STATE-CARBON-003 and STATE-SERVICE-001 be proposed for promotion, and only

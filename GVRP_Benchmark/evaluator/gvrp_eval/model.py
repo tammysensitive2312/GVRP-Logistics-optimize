@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,8 @@ class InputError(ValueError):
     """The instance or route set is malformed; no metrics can be trusted."""
 
 
+EM0 = "EM0-distance-v1"
+EM1 = "EM1-load-linear-v1"
 EMISSION_UNIT = "g_co2_per_km"
 DISTANCE_TO_M = {"m": 1.0, "km": 1000.0}
 TIME_TO_S = {"s": 1.0, "min": 60.0}
@@ -93,6 +96,8 @@ class VehicleType:
     emission_g_per_km: float
     emission_provenance: str
     skills: frozenset[str]
+    emission_load_delta: float | None = None
+    emission_load_provenance: str | None = None
 
 
 @dataclass(frozen=True)
@@ -215,6 +220,26 @@ def parse_instance(data: dict) -> Instance:
         provenance = str(raw["emission_factor"].get("provenance") or "").strip()
         if not provenance:
             raise InputError(f"{where}: emission_factor.provenance is required")
+
+        raw_el = raw.get("emission_load")
+        if raw_el is None:
+            if params.emission_model_id == EM1:
+                raise InputError(f"{where}: emission_load is required when emission_model_id is '{EM1}'")
+            el_delta: float | None = None
+            el_prov: str | None = None
+        else:
+            if not isinstance(raw_el, dict):
+                raise InputError(f"{where}: emission_load must be {{delta, provenance}}")
+            raw_delta = _req(raw_el, "delta", f"{where}.emission_load")
+            if isinstance(raw_delta, bool) or not isinstance(raw_delta, (int, float)):
+                raise InputError(f"{where}.emission_load: 'delta' must be a number")
+            if not math.isfinite(raw_delta) or not (0.0 <= raw_delta < 1.0):
+                raise InputError(f"{where}.emission_load: 'delta' must be in [0, 1)")
+            el_delta = float(raw_delta)
+            el_prov = str(raw_el.get("provenance") or "").strip()
+            if not el_prov:
+                raise InputError(f"{where}.emission_load: 'provenance' is required")
+
         vt = VehicleType(
             id=str(_req(raw, "id", where)), capacity=cap, capacity_unit=cap_unit,
             fixed_cost_vnd=_num(raw, "fixed_cost_vnd", where),
@@ -224,6 +249,8 @@ def parse_instance(data: dict) -> Instance:
             max_duration_h=_opt_num(raw, "max_duration_h", where),
             emission_g_per_km=ef, emission_provenance=provenance,
             skills=_skills(raw, "skills"),
+            emission_load_delta=el_delta,
+            emission_load_provenance=el_prov,
         )
         if vt.id in types:
             raise InputError(f"duplicate vehicle_type id {vt.id}")
