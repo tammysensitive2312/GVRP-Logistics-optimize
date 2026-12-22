@@ -1,0 +1,11 @@
+{
+  "revision": 3,
+  "completed": ["intake", "discover", "design (spec locked rev 2)", "agy task written: GVRP_Benchmark/scale-50k/TASK.md"],
+  "remaining": ["agy implements D1-D4 and runs benchmarks", "reviewer re-checks code, tests and numbers", "SECURITY_CHECKLIST entry for the 50k ceiling", "verify + handoff"],
+  "decisions": ["Ceilings raised via properties only; code defaults asserted by existing tests stay 25 000 (AGENTS.md 14)", "Per-cluster maxIterations = configured maxIterations"],
+  "blockers": [],
+  "read_next": ["GVRP_Benchmark/scale-50k/TASK.md", "work-items/SCALE-50K-001/design.md"],
+  "next_action": "Wait for agy (output in scratchpad agy-scale50k.out); then review its code and GVRP_Benchmark/results/scale-50k/<ts>/REPORT.md, re-run tests and a subset of benchmarks.",
+  "processes": ["agy -p (background, Claude Code session)"],
+  "evidence": []
+}

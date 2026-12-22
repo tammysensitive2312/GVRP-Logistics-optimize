@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "id": "SCALE-50K-001",
+  "title": "Engine solves 50 000-order jobs with solution quality unchanged or better",
+  "type": "behavior_change",
+  "profile": "full",
+  "qa_tier": "targeted",
+  "domains": [
+    "D08"
+  ],
+  "affected_paths": [
+    "GVRP_Engine_API/src",
+    "GVRP_Entry_API/src",
+    "GVRP_Document/03-basic-design/D08-engine",
+    "docs/security/SECURITY_CHECKLIST.md",
+    "GVRP_Benchmark/scale-50k"
+  ],
+  "doc_targets": [
+    "GVRP_Document/03-basic-design/D08-engine/README.md",
+    "docs/security/SECURITY_CHECKLIST.md"
+  ],
+  "tenant_isolation": {
+    "applicable": false,
+    "notes": "Engine-internal solve pipeline and request-size ceilings only; no new endpoint, no branch-owned query changed. Entry ceilings are per-request limits."
+  },
+  "intended": {
+    "background": "Engine refuses jobs above 25 000 orders (gvrp.limits.max-orders). Large jobs are clustered (cluster-first) but solved as one jsprit problem with a ClusterRouteConstraint; matrix build was ~25 min at 18k orders before MATRIX-M2M-001.",
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "summary": "(S50-R1) A 50 000-order job completes end to end within a runtime the user accepts after measurement; runtime cap still returns the best solution."
+      },
+      {
+        "id": "REQ-002",
+        "summary": "(S50-R2) Quality not worse than the current engine on instances both can solve, by served orders, demand, feasibility, distance, CO2, cost, vehicles."
+      },
+      {
+        "id": "REQ-003",
+        "summary": "(S50-R3) Matrix stays the same logical routing problem (exact CH many-to-many)."
+      },
+      {
+        "id": "REQ-004",
+        "summary": "(S50-R4) Raise Engine max-orders and tied Entry ceilings to 50 000 with rationale in SECURITY_CHECKLIST."
+      },
+      {
+        "id": "REQ-005",
+        "summary": "(S50-R5) Cancellation, runtime cap, progress, Pareto mode and small jobs keep current behaviour."
+      },
+      {
+        "id": "REQ-006",
+        "summary": "(S50-R6) No new endpoint; no coordinates or PII in logs."
+      }
+    ],
+    "business_rules": [
+      {
+        "id": "BR-S50-001",
+        "rule": "Orders and vehicles assigned to different clusters never share a route (existing ClusterRouteConstraint semantics)."
+      }
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC-001",
+        "requirement_id": "REQ-001",
+        "given": "a synthetic 50 000-order request on the user's machine class",
+        "when": "the Engine optimizes it",
+        "then": "it completes without error and reports per-phase time and peak memory"
+      },
+      {
+        "id": "AC-002",
+        "requirement_id": "REQ-002",
+        "given": "identical synthetic instances at sizes both engines can solve, several seeds",
+        "when": "current and new engines solve them",
+        "then": "new engine is not worse on served orders and not worse on cost/CO2 beyond seed noise, all feasibility checks pass"
+      },
+      {
+        "id": "AC-003",
+        "requirement_id": "REQ-005",
+        "given": "jobs below the cluster-first threshold or in Pareto mode",
+        "when": "optimized",
+        "then": "behaviour and existing tests are unchanged"
+      }
+    ],
+    "out_of_scope": [
+      "Entry API end-to-end performance beyond the ceiling",
+      "cluster-first policy redesign",
+      "jsprit upgrade",
+      "adaptive operator weights"
+    ]
+  },
+  "spec_lock": {
+    "spec_sha256": "4ecf4e51e6a716e9e390646012ac44f25ef77b1ddc99f0171311714980b020bc",
+    "locked_at_revision": 2,
+    "change_approvals": []
+  },
+  "impact": {
+    "affected_apis": [],
+    "db_migration": "none",
+    "dependencies": [],
+    "integration_group": "engine-scale"
+  },
+  "implementation": {
+    "status": "not_started",
+    "commit": null,
+    "basic_test_evidence": [],
+    "linked_test_cases": []
+  },
+  "qa": {
+    "status": "pending",
+    "last_qa_run_id": null,
+    "last_qa_commit": null,
+    "verdict": null,
+    "open_defects": []
+  }
+}

@@ -1,0 +1,3 @@
+layout,n,pairs,exact,tie,mismatch,max_exact_ddist_m,max_tie_ddist_m,max_tie_dtime_ms,max_mismatch_ddist_m,max_mismatch_dtime_ms,stored_diff_cells,fallbacks_total,fb_invalid,fb_identical,fb_same_edge,fb_no_path
+DENSE,200,39800,39798,2,0,0.000000,0.007000,0,0.000000,0,2,2,0,0,2,0
+BLOCK_SERVICE,2000,335002,334969,33,0,0.000000,0.010000,0,0.000000,0,33,-1,-1,-1,-1,-1
