@@ -2387,7 +2387,267 @@ reverify_when:
 
 ---
 
-# 38. Promotion Rule
+# 38. KI-034 — jsprit maxCosts Taken From the 1e9 Sentinel
+
+```yaml
+id: KI-034
+title: jsprit maxCosts Taken From the 1e9 Sentinel
+
+category:
+  - ENGINEERING
+  - NUMERICAL
+  - PERFORMANCE
+
+historical_claim: >
+  When the transport-cost matrix of a jsprit problem holds the pruned sentinel
+  (MatrixMask.PRUNED_METERS = 1e9 m) for some job pair, jsprit 1.8 sets
+  maxCosts = 1e9. This happens in the MONOLITHIC solve of every clustered job
+  (>= 1000 orders, C >= 2, BlockDiagonalCostMatrix returns 1e9 for every
+  cross-cluster pair). maxCosts drives insertion noise (up to 0.15 * maxCosts
+  = 1.5e8 per insertion on 20% of iterations), ruin-worst noise, the
+  unassigned penalty (18 * maxCosts for priority 2) and, through the initial
+  solution cost, the Schrimpf acceptance threshold. Route quality suffers:
+  the monolithic solve drove 1.7-2.3x the distance of the per-cluster solve
+  on the same instances.
+
+status: MITIGATED
+
+evidence_strength: MODERATE
+
+first_observed:
+  revision: "55bcc52 (dirty tree, SCALE-50K-001)"
+  date: 2026-12-20
+
+last_verified:
+  revision: "55bcc52 (dirty tree, SCALE-50K-001)"
+  date: 2026-12-20
+
+evidence:
+  source:
+    - "jsprit-core 1.8 Jsprit.java:439-448 (maxCosts = JobNeighborhoods.getMaxDistance() unless MAX_TRANSPORT_COSTS is set), :453-458 and InsertionNoiseMaker.getCosts (noise = noiseLevel * maxCosts * rand), :496-498 (ruin-worst noise), :787-789 (unassigned penalty)"
+    - "AvgServiceAndShipmentDistance.calcDist -> getTransportCost(.., vehicle=null); MatrixBasedTransportCosts.getTransportCost returns distanceMeters when vehicle is null"
+    - "BlockDiagonalCostMatrix.distanceMeters:243 returns MatrixMask.PRUNED_METERS for ci != cj"
+  tests: []
+  experiments:
+    - "GVRP_Benchmark/results/scale-50k/2026-12-20T07-23-00Z/runs.csv: MONOLITHIC vs CLUSTER_PARALLEL on identical synthetic requests, N = 2k (5 seeds), 5k (5), 10k (3), 50k (1); MONOLITHIC distance +69% to +134%, all vehicles used on every run"
+  runtime: []
+  issues: []
+  documentation:
+    - "GVRP_Benchmark/results/scale-50k/2026-12-20T07-23-00Z/REPORT.md §3"
+    - "work-items/SCALE-50K-001/design.md D5"
+
+scope:
+  modules:
+    - GVRP_Engine_API (OptimizationService.createAlgorithm, monolithic path)
+  configurations:
+    - "gvrp.solve.mode=MONOLITHIC with a clustered job (>= 1000 orders, C >= 2)"
+    - "any monolithic solve whose matrix holds a 1e9 entry between two jobs (failed or unroutable pair), including small jobs: SUSPECTED, not measured"
+  datasets:
+    - "synthetic uniform Hanoi-region instances (ScaleBench generator)"
+  problem_size:
+    min: 2000
+    max: 50000
+
+impact: >
+  The pre-SCALE-50K-001 engine solved every clustered job with a corrupted
+  search, so its reported routes were far longer than necessary. Any earlier
+  benchmark or claim about solution quality of clustered jobs inherits this.
+
+root_cause: >
+  maxCosts is derived from job-to-job distances that include the sentinel
+  value, not from real road distances.
+
+mitigation_or_fix: >
+  SCALE-50K-001 made CLUSTER_PARALLEL the default: each cluster is solved as
+  its own jsprit problem, so job pairs never cross clusters and maxCosts is a
+  real in-cluster distance. MONOLITHIC is still selectable and still affected.
+  The causal share of noise vs penalty vs acceptance threshold in the quality
+  gap was not isolated by experiment.
+
+regression_protection:
+  tests: []
+  guards:
+    - "gvrp.solve.mode default CLUSTER_PARALLEL"
+
+limitations:
+  - "One synthetic instance family; no real-customer instance measured."
+  - "Effect on small jobs with failed matrix pairs not measured."
+  - "Not tested whether setting MAX_TRANSPORT_COSTS on the monolithic path would close the gap."
+
+reverify_when:
+  - "jsprit is upgraded (JSPRIT-UPG-001) or its objective/noise wiring changes"
+  - "the sentinel value or the matrix layouts change"
+```
+
+---
+
+# 39. KI-035 — Unassigned Penalty in Metres While Route Costs Are in VND
+
+```yaml
+id: KI-035
+title: Unassigned Penalty in Metres While Route Costs Are in VND
+
+category:
+  - NUMERICAL
+  - SCIENTIFIC
+
+historical_claim: >
+  jsprit 1.8's default objective charges 2 * (11 - priority) * maxCosts per
+  unassigned job, where maxCosts is the largest job-to-job distance in
+  metres (MatrixBasedTransportCosts returns metres when vehicle is null),
+  while route costs are in VND (fixed cost tens of thousands of VND plus
+  per-metre and per-second costs). Whenever maxCosts is a real distance, the
+  solver may prefer leaving an order unassigned over a longer feasible
+  packing or one more vehicle.
+
+status: OPEN
+
+evidence_strength: STRONG
+
+first_observed:
+  revision: "55bcc52 (dirty tree, SCALE-50K-001)"
+  date: 2026-12-20
+
+last_verified:
+  revision: "55bcc52 (dirty tree, SCALE-50K-001)"
+  date: 2026-12-20
+
+evidence:
+  source:
+    - "jsprit-core 1.8 Jsprit.java:787-789; MatrixBasedTransportCosts.getTransportCost"
+  tests:
+    - "ClusterParallelSolverTest.doesNotTradeAnUnservedOrderForShorterRoutesWhenPackingIsTight fails (1 order unassigned) with jsprit's default objective and passes with the D5 objective"
+  experiments:
+    - "scale-50k 2026-12-20T12-33-00Z (rerun with D5, 2k and 5k, seeds 1-5): orders_unserved identical to the pre-D5 run on all 10 seeds, distances changed by <0.5%. The CP-vs-MONOLITHIC service gap is therefore NOT explained by this issue; see KI-036. (Superseded 2026-12-20: an earlier note here attributed that gap to KI-035.)"
+  runtime: []
+  issues: []
+  documentation:
+    - "work-items/SCALE-50K-001/design.md D5"
+
+scope:
+  modules:
+    - GVRP_Engine_API
+  configurations:
+    - "monolithic solve of small jobs (< 1000 orders, dense matrix without sentinel pairs): OPEN, not measured"
+    - "CLUSTER_PARALLEL: FIXED by the D5 unit-consistent objective"
+  datasets: []
+  problem_size:
+    min: null
+    max: null
+
+impact: >
+  Service parity (AGENTS.md §9): fewer served orders can look cheaper.
+
+root_cause: >
+  Unit mismatch between jsprit's penalty basis and the engine's cost model.
+
+mitigation_or_fix: >
+  CLUSTER_PARALLEL sets its own objective (ClusterParallelSolver.unitConsistentObjective):
+  penalty unit F + 2L in VND, F = largest fixed cost, L = largest leg cost, so a
+  serveable order is never dropped to save cost. The monolithic path is unchanged.
+
+regression_protection:
+  tests:
+    - "ClusterParallelSolverTest.doesNotTradeAnUnservedOrderForShorterRoutesWhenPackingIsTight"
+    - "ClusterParallelSolverTest.unitConsistentPenaltyExceedsCostOfADedicatedRoute"
+  guards: []
+
+limitations:
+  - "Small-job impact not measured."
+
+reverify_when:
+  - "the monolithic path or the vehicle cost model changes"
+```
+
+---
+
+# 40. KI-036 — Count-Based Vehicle Quota Leaves Clusters Short of Capacity
+
+```yaml
+id: KI-036
+title: Count-Based Vehicle Quota Leaves Clusters Short of Capacity
+
+category:
+  - SCIENTIFIC
+  - ALGORITHMIC
+
+historical_claim: >
+  VehicleClusterAssigner gives each cluster a number of vehicles proportional
+  to its demand (Hamilton rounding of a vehicle COUNT, not capacity). With
+  2-3 vehicles per cluster, rounding and a mixed fleet (capacity 202 vs 230)
+  can leave a cluster with less capacity than its demand while vehicles in
+  other clusters stay idle. CLUSTER_PARALLEL solves each cluster with only
+  its own vehicles, so those orders cannot be served; MONOLITHIC can use any
+  vehicle and serves them.
+
+status: OPEN
+
+evidence_strength: MODERATE
+
+first_observed:
+  revision: "55bcc52 (dirty tree, SCALE-50K-001)"
+  date: 2026-12-20
+
+last_verified:
+  revision: "55bcc52 (dirty tree, SCALE-50K-001)"
+  date: 2026-12-20
+
+evidence:
+  source:
+    - "VehicleClusterAssigner javadoc: quota by vehicle count, assumes a homogeneous fleet"
+    - "OptimizationService.ClusterRouteConstraint checks iFacts.getRoute().getVehicle(); for an empty route jsprit 1.8 sets that to VehicleImpl.createNoVehicle() (id noVehicle, VehicleRoute.java:59), which is not in the map, so the constraint returns true and any vehicle may open a route in any cluster. The new vehicle is iFacts.getNewVehicle() (JobInsertionContext.java:73). MONOLITHIC therefore is not strictly partitioned; CLUSTER_PARALLEL is."
+  tests: []
+  experiments:
+    - "scale-50k 2026-12-20T12-33-00Z: unserved orders unchanged by the D5 objective on 14/14 runs (2k-50k), so not penalty-driven"
+    - "Same run, 10k: CP 40/24/25 vs MONOLITHIC 39/16/18 unserved; 50k: CP 198 unserved with 21 of 834 vehicles unused (MONOLITHIC 3006 unserved, KI-034)"
+    - "Same run: 2k seeds 1,2,4,5 and 5k seeds 3,4 leave 1-2 vehicles unused (vehicles_used < vehicles) while 3-17 orders stay unserved; MONOLITHIC serves more on 2k s2/s4 and 5k s3/s4"
+    - "Per-cluster estimate from the solver log (jobs x mean demand 3 / vehicles x mean capacity 216): 2k seed 4 has five 2-vehicle clusters at 99-107% load. Estimate only; exact per-cluster demand was not logged"
+  runtime: []
+  issues: []
+  documentation:
+    - "work-items/SCALE-50K-001/implementation.md"
+
+scope:
+  modules:
+    - GVRP_Engine_API
+  configurations:
+    - "CLUSTER_PARALLEL: vehicles are physically partitioned per cluster"
+    - "MONOLITHIC with cluster-first: also meant to partition vehicles (ClusterRouteConstraint), but the constraint leaks, see evidence; how much of the measured gap the leak explains is NOT_VERIFIED"
+  datasets:
+    - "ScaleBench synthetic instances (Hanoi box, 4 depots, fleet capacity/demand ratio about 1.23)"
+  problem_size:
+    min: 2000
+    max: 50000
+
+impact: >
+  Service parity (AGENTS.md §9): CP can serve fewer orders than MONOLITHIC on
+  the same instance (up to 17 of 5000 measured).
+
+root_cause: >
+  Vehicles are partitioned by count before solving, with no check that each
+  cluster's assigned capacity covers its demand and no later step that lets
+  idle vehicles serve leftover orders.
+
+mitigation_or_fix: >
+  Not fixed. Candidate fixes (not implemented): capacity-based quota with a
+  per-cluster demand check, and/or a repair solve of leftover orders with the
+  idle vehicles after the parallel phase.
+
+regression_protection:
+  tests: []
+  guards: []
+
+limitations:
+  - "Per-cluster load is estimated from job counts, not measured demand."
+  - "One synthetic instance family."
+
+reverify_when:
+  - "VehicleClusterAssigner or the cluster-parallel solve changes"
+```
+
+---
+
+# 41. Promotion Rule
 
 An issue must not move to `OPEN` merely because:
 
@@ -2412,7 +2672,7 @@ OPEN
 
 ---
 
-# 39. Fix Rule
+# 42. Fix Rule
 
 Do not classify an issue as `FIXED` merely because a patch exists.
 
@@ -2434,7 +2694,7 @@ The verification scope must be recorded.
 
 ---
 
-# 40. Evidence Scope Rule
+# 43. Evidence Scope Rule
 
 A fix verified on:
 
@@ -2464,7 +2724,7 @@ Always retain the scope of evidence.
 
 ---
 
-# 41. Issue vs Project State
+# 44. Issue vs Project State
 
 Use `KNOWN_ISSUES.md` to answer:
 
@@ -2488,7 +2748,7 @@ The historical issue can remain even after the current state becomes verified as
 
 ---
 
-# 42. Maintenance Rule
+# 45. Maintenance Rule
 
 When investigating an issue:
 

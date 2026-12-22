@@ -7,7 +7,7 @@
 title GVRP Engine — decision flow inside optimize()
 
 start
-:Authenticate request (ServiceKeyFilter X-Engine-Key)\n& validate EngineLimits (maxOrders=25k, maxIterations=20k, maxThreads=16);
+:Authenticate request (ServiceKeyFilter X-Engine-Key)\n& validate EngineLimits (maxOrders=50k, maxIterations=20k, maxThreads=16);
 :Receive EngineOptimizationRequest;
 :prepareContext() -> OptimizationContext;
 :validateConfig()\n(costWeight + co2Weight > 0);
