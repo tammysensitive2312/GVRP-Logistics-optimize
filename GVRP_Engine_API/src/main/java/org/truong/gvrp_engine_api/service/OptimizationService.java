@@ -21,8 +21,9 @@ import com.graphhopper.jsprit.core.problem.vehicle.VehicleImpl;
 import com.graphhopper.jsprit.core.problem.vehicle.VehicleTypeImpl;
 import com.graphhopper.jsprit.core.util.Coordinate;
 import com.graphhopper.jsprit.core.util.Solutions;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.truong.gvrp_engine_api.distance_matrix.*;
 import org.truong.gvrp_engine_api.model.*;
@@ -72,7 +73,6 @@ import static org.truong.gvrp_engine_api.utils.AppConstant.DEMAND_SCALE;
  */
 @Slf4j
 @org.springframework.stereotype.Service
-@RequiredArgsConstructor
 public class OptimizationService {
 
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -89,6 +89,59 @@ public class OptimizationService {
     private final JobRegistry jobRegistry;
     private final LegGeometryService legGeometryService;
     private final EngineLimits engineLimits;
+    private final ClusterParallelSolver clusterParallelSolver;
+    private final ClusterParallelSolver.SolveMode solveMode;
+    private final ThreadLocal<SolverDeadline> lastMonolithicDeadline = new ThreadLocal<>();
+    private volatile RunDiagnostics lastRunDiagnostics;
+
+    public record RunDiagnostics(
+            long clusterFirstNanos,
+            long matrixNanos,
+            long solveNanos,
+            long legGeometryNanos,
+            long postProcessNanos,
+            long totalNanos,
+            int clusterCount,
+            boolean runtimeCapHit) {
+    }
+
+    public RunDiagnostics lastRunDiagnostics() {
+        return lastRunDiagnostics;
+    }
+
+    /** Compatibility constructor for existing unit tests (defaults to CLUSTER_PARALLEL). */
+    public OptimizationService(
+            DistanceMatrixService distanceMatrixService,
+            CallbackService callbackService,
+            JobRegistry jobRegistry,
+            LegGeometryService legGeometryService,
+            EngineLimits engineLimits) {
+        this(distanceMatrixService, callbackService, jobRegistry, legGeometryService, engineLimits,
+                null, ClusterParallelSolver.SolveMode.CLUSTER_PARALLEL.name());
+    }
+
+    @Autowired
+    public OptimizationService(
+            DistanceMatrixService distanceMatrixService,
+            CallbackService callbackService,
+            JobRegistry jobRegistry,
+            LegGeometryService legGeometryService,
+            EngineLimits engineLimits,
+            ClusterParallelSolver clusterParallelSolver,
+            @Value("${gvrp.solve.mode:CLUSTER_PARALLEL}") String configuredSolveMode) {
+        this.distanceMatrixService = distanceMatrixService;
+        this.callbackService = callbackService;
+        this.jobRegistry = jobRegistry;
+        this.legGeometryService = legGeometryService;
+        this.engineLimits = engineLimits;
+        this.clusterParallelSolver = clusterParallelSolver;
+        this.solveMode = ClusterParallelSolver.SolveMode.parse(configuredSolveMode);
+        log.info("[OptimizationService] Solve mode configured: {}", this.solveMode);
+    }
+
+    public ClusterParallelSolver.SolveMode solveMode() {
+        return solveMode;
+    }
 
     // ==================== ASYNC ENTRY POINT ====================
 
@@ -145,6 +198,7 @@ public class OptimizationService {
      * 6. Extract results
      */
     public OptimizationResult optimize(EngineOptimizationRequest request, JobRegistry.JobHandle handle) {
+        long tJobStart = System.nanoTime();
         OptimizationContext context = prepareContext(request);
         OptimizationConfig config = request.getConfig();
         validateConfig(config);
@@ -153,14 +207,21 @@ public class OptimizationService {
         // order coordinates/demands/depots — never on weights — so it is computed ONCE per job
         // and shared by every weight point. This is a problem approximation (AGENTS.md §9): the
         // reported Pareto frontier is the frontier of the clustered problem.
+        long tClusterStart = System.nanoTime();
         Map<String, Integer> clusterAssignment = buildClusterAssignmentIfEligible(context);
         MatrixMask mask = MatrixMask.fromClusters(context, clusterAssignment);
+        long clusterFirstNanos = System.nanoTime() - tClusterStart;
+
+        long tMatrixStart = System.nanoTime();
         DistanceTimeMatrix matrix = calculateDistanceMatrix(context, mask, handle);
+        long matrixNanos = System.nanoTime() - tMatrixStart;
 
         if (Boolean.TRUE.equals(config.getEnableParetoAnalysis())) {
-            return optimizeMultiObjective(context, matrix, config, request, clusterAssignment, handle);
+            return optimizeMultiObjective(context, matrix, config, request, clusterAssignment, handle,
+                    tJobStart, clusterFirstNanos, matrixNanos);
         }
-        return optimizeSingleObjective(context, matrix, config, request, clusterAssignment, handle);
+        return optimizeSingleObjective(context, matrix, config, request, clusterAssignment, handle,
+                tJobStart, clusterFirstNanos, matrixNanos);
     }
 
     /**
@@ -300,23 +361,22 @@ public class OptimizationService {
             OptimizationConfig config,
             EngineOptimizationRequest request,
             Map<String, Integer> clusterAssignment,
-            JobRegistry.JobHandle handle) {
+            JobRegistry.JobHandle handle,
+            long tJobStart,
+            long clusterFirstNanos,
+            long matrixNanos) {
 
-        // Build GREEN VRP
+        long tSolveStart = System.nanoTime();
+        // Build GREEN VRP (global VRP kept for diagnostics/metrics per SCALE-50K-001 D1.5)
         VehicleRoutingProblem vrp = buildGreenVRP(context, matrix, config);
 
-        // Create and run algorithm
-        VehicleRoutingAlgorithm algorithm = createAlgorithm(vrp, context, config, clusterAssignment, handle);
-        addProgressListener(algorithm, request.getJobId(), config, handle);
+        // Solve (cluster-parallel when C > 1 and mode == CLUSTER_PARALLEL; else monolithic)
+        SolveOutcome outcome = solveProblem(
+                vrp, context, config, clusterAssignment, handle, request.getJobId(), false);
+        VehicleRoutingProblemSolution bestSolution = outcome.solution();
+        long solveNanos = System.nanoTime() - tSolveStart;
 
-        handle.setPhase(JobRegistry.Phase.SOLVING);
-        Collection<VehicleRoutingProblemSolution> solutions = algorithm.searchSolutions();
-        VehicleRoutingProblemSolution bestSolution = Solutions.bestOf(solutions);
-
-        if (handle.isCancelRequested()) {
-            throw new JobCancelledException("Job bị hủy trong lúc solve");
-        }
-
+        long tPostStart = System.nanoTime();
         // FAIL-LOUD: chặn kết quả rác (cạnh sentinel lọt vào route) trước khi tính metric/gửi callback
         assertNoSentinelEdgeTraversed(bestSolution, matrix, context, request.getJobId());
         assertMaxDistances(bestSolution, matrix, context);
@@ -339,12 +399,23 @@ public class OptimizationService {
 
         // Extract route details
         OptimizationResultExtractor.RouteExtractionResult routeResult = extractRouteDetails(bestSolution, context, matrix);
+        long tLegStart = System.nanoTime();
         fillLegGeometry(routeResult.routes());
+        long legGeometryNanos = System.nanoTime() - tLegStart;
         List<UnassignedOrder> unassigned = extractUnassignedOrders(bestSolution, context,
                 UnassignedOrderDiagnosticService.diagnose(vrp, bestSolution,
                         clusterAssignment, handle::isCancelRequested, 1000));
+        long postProcessNanos = System.nanoTime() - tPostStart;
+        long totalNanos = System.nanoTime() - tJobStart;
+        Integer clusters = clusterCount(clusterAssignment);
+        this.lastRunDiagnostics = new RunDiagnostics(
+                clusterFirstNanos, matrixNanos, solveNanos, legGeometryNanos, postProcessNanos, totalNanos,
+                clusters != null ? clusters : 0, outcome.runtimeCapHit());
 
-        log.info("✅ Single optimization completed");
+        log.info("✅ Single optimization completed [mode={}, clusters={}, capHit={}] | clusterFirst={}ms matrix={}ms solve={}ms legGeo={}ms post={}ms total={}ms",
+                solveMode, clusters != null ? clusters : 0, outcome.runtimeCapHit(),
+                clusterFirstNanos / 1_000_000L, matrixNanos / 1_000_000L, solveNanos / 1_000_000L,
+                legGeometryNanos / 1_000_000L, postProcessNanos / 1_000_000L, totalNanos / 1_000_000L);
         log.info("   Cost: {} VND | CO2: {} kg | Vehicles: {} | Orders: {} / {}",
                 metrics.getTotalCostVnd(),
                 metrics.getTotalCo2Kg(),
@@ -375,7 +446,10 @@ public class OptimizationService {
             OptimizationConfig config,
             EngineOptimizationRequest request,
             Map<String, Integer> clusterAssignment,
-            JobRegistry.JobHandle handle) {
+            JobRegistry.JobHandle handle,
+            long tJobStart,
+            long clusterFirstNanos,
+            long matrixNanos) {
 
         log.info("🎯 Running MULTI-OBJECTIVE optimization (Pareto analysis)");
 
@@ -386,6 +460,8 @@ public class OptimizationService {
         log.info("   This will run {} optimization scenarios", weightPoints.size());
 
         handle.setScenarioCount(weightPoints.size());
+        long solveNanos = 0L;
+        boolean anyCapHit = false;
 
         // Run optimization for each preset
         for (int k = 0; k < weightPoints.size(); k++) {
@@ -399,18 +475,15 @@ public class OptimizationService {
             presetConfig.setCo2Weight(point.co2Weight());
 
             // Build and solve VRP — every weight point uses the SAME cluster assignment
-            // computed once for the job (PAR-001).
+            // computed once for the job (PAR-001) and the same solve mode (D1.7).
+            long tScenarioSolve = System.nanoTime();
             VehicleRoutingProblem vrp = buildGreenVRP(context, matrix, presetConfig);
             candidateProblems.put(point.label(), vrp);
-            VehicleRoutingAlgorithm algorithm = createAlgorithm(vrp, context, presetConfig, clusterAssignment, handle);
-            addProgressListener(algorithm, request.getJobId(), presetConfig, handle);
-            handle.setPhase(JobRegistry.Phase.SOLVING);
-            Collection<VehicleRoutingProblemSolution> solutions = algorithm.searchSolutions();
-            VehicleRoutingProblemSolution bestSolution = Solutions.bestOf(solutions);
-
-            if (handle.isCancelRequested()) {
-                throw new JobCancelledException("Job bị hủy trong lúc solve (Pareto)");
-            }
+            SolveOutcome outcome = solveProblem(
+                    vrp, context, presetConfig, clusterAssignment, handle, request.getJobId(), true);
+            solveNanos += (System.nanoTime() - tScenarioSolve);
+            anyCapHit |= outcome.runtimeCapHit();
+            VehicleRoutingProblemSolution bestSolution = outcome.solution();
 
             // FAIL-LOUD: chặn kết quả rác (cạnh sentinel lọt vào route)
             assertNoSentinelEdgeTraversed(bestSolution, matrix, context, request.getJobId());
@@ -463,6 +536,8 @@ public class OptimizationService {
         List<RouteDetail> selectedRoutes = null;
         List<UnassignedOrder> selectedUnassigned = null;
 
+        long tPostStart = System.nanoTime();
+        long legGeometryNanos = 0L;
         for (int i = 0; i < candidates.size(); i++) {
             SolutionCandidate candidate = candidates.get(i);
             FrontierStatus status = statuses.get(i);
@@ -472,7 +547,9 @@ public class OptimizationService {
 
             if (status == FrontierStatus.FRONTIER) {
                 routes = extractRouteDetails(candidate.getSolution(), context, matrix).routes();
+                long tLegStart = System.nanoTime();
                 fillLegGeometry(routes);
+                legGeometryNanos += (System.nanoTime() - tLegStart);
                 unassigned = extractUnassignedOrders(
                         candidate.getSolution(),
                         context,
@@ -495,6 +572,12 @@ public class OptimizationService {
                     .unassignedOrders(unassigned)
                     .build());
         }
+        long postProcessNanos = System.nanoTime() - tPostStart;
+        long totalNanos = System.nanoTime() - tJobStart;
+        Integer clusters = clusterCount(clusterAssignment);
+        this.lastRunDiagnostics = new RunDiagnostics(
+                clusterFirstNanos, matrixNanos, solveNanos, legGeometryNanos, postProcessNanos, totalNanos,
+                clusters != null ? clusters : 0, anyCapHit);
 
         return OptimizationResult.pareto(
                 request.getJobId(),
@@ -530,25 +613,33 @@ public class OptimizationService {
 
         log.info("Cost weight: {}, CO2 weight: {}", costWeight, co2Weight);
 
+        Map<String, Location> locationById = new HashMap<>(context.allLocations().size() * 2);
+        for (Location loc : context.allLocations()) {
+            locationById.put(loc.getId(), loc);
+        }
+
         // 1. Add Vehicles with GREEN cost
+        Map<Long, VehicleTypeImpl> greenTypeCache = new HashMap<>();
         for (var vehicleDTO : context.vehicleDTOs().values()) {
-            VehicleTypeImpl greenVehicleType = GreenVRPCostCalculator.buildGreenVehicleType(
-                    context.vehicleTypeDTOs().get(vehicleDTO.getVehicleTypeId()),
-                    costWeight,
-                    co2Weight
-            );
+            VehicleTypeImpl greenVehicleType = greenTypeCache.computeIfAbsent(
+                    vehicleDTO.getVehicleTypeId(),
+                    typeId -> GreenVRPCostCalculator.buildGreenVehicleType(
+                            context.vehicleTypeDTOs().get(typeId),
+                            costWeight,
+                            co2Weight));
 
             VehicleImpl jspritVehicle = buildJspritVehicle(
                     vehicleDTO,
                     context,
-                    greenVehicleType
+                    greenVehicleType,
+                    locationById
             );
             vrpBuilder.addVehicle(jspritVehicle);
         }
 
         // 2. Add Services (Orders)
         for (var orderDTO : context.orderDTOs().values()) {
-            Service jspritService = buildJspritService(orderDTO, context);
+            Service jspritService = buildJspritService(orderDTO, locationById);
             vrpBuilder.addJob(jspritService);
         }
 
@@ -576,7 +667,8 @@ public class OptimizationService {
     private VehicleImpl buildJspritVehicle(
             Vehicle vehicleDTO,
             OptimizationContext context,
-            VehicleTypeImpl greenVehicleType) {
+            VehicleTypeImpl greenVehicleType,
+            Map<String, Location> locationById) {
 
         // Get depot locations
         var startDepotDTO = context.depotDTOs().get(vehicleDTO.getStartDepotId());
@@ -586,15 +678,11 @@ public class OptimizationService {
             throw new IllegalArgumentException("Depot not found for vehicle: " + vehicleDTO.getId());
         }
 
-        Location startLocation = context.allLocations().stream()
-                .filter(loc -> loc.getId().equals("depot-" + startDepotDTO.getId()))
-                .findFirst()
-                .orElseThrow();
-
-        Location endLocation = context.allLocations().stream()
-                .filter(loc -> loc.getId().equals("depot-" + endDepotDTO.getId()))
-                .findFirst()
-                .orElseThrow();
+        Location startLocation = locationById.get("depot-" + startDepotDTO.getId());
+        Location endLocation = locationById.get("depot-" + endDepotDTO.getId());
+        if (startLocation == null || endLocation == null) {
+            throw new NoSuchElementException("Depot location missing for vehicle: " + vehicleDTO.getId());
+        }
 
         // Build Vehicle
         VehicleImpl.Builder vehicleBuilder = VehicleImpl.Builder
@@ -629,12 +717,12 @@ public class OptimizationService {
 
     private Service buildJspritService(
             Order orderDTO,
-            OptimizationContext context) {
+            Map<String, Location> locationById) {
 
-        Location orderLocation = context.allLocations().stream()
-                .filter(loc -> loc.getId().equals("order-" + orderDTO.getId()))
-                .findFirst()
-                .orElseThrow();
+        Location orderLocation = locationById.get("order-" + orderDTO.getId());
+        if (orderLocation == null) {
+            throw new NoSuchElementException("Order location missing for order: " + orderDTO.getId());
+        }
 
         int scaledDemand = (int) Math.round(orderDTO.getDemand() * DEMAND_SCALE);
 
@@ -666,17 +754,34 @@ public class OptimizationService {
         return serviceBuilder.build();
     }
 
-    /** Fills leg geometry for every route of a result; one place for solve and Pareto paths. */
-    private void fillLegGeometry(List<RouteDetail> routes) {
-        if (legGeometryService == null || routes == null) {
+    /**
+     * Fills leg geometry for every route of a result; one place for solve and Pareto paths.
+     * Processes routes concurrently on the bounded pool (SCALE-50K-001 D3) while preserving
+     * exact route order and identical per-stop geometry output.
+     */
+    void fillLegGeometry(List<RouteDetail> routes) {
+        if (legGeometryService == null || routes == null || routes.isEmpty()) {
             return;
         }
+        List<Runnable> tasks = new ArrayList<>(routes.size());
         for (int i = 0; i < routes.size(); i++) {
             RouteDetail route = routes.get(i);
             if (route != null && route.getStops() != null) {
-                legGeometryService.fillGeometry(route.getStops(), i);
+                final int routeIndex = i;
+                final List<Stop> stops = route.getStops();
+                tasks.add(() -> legGeometryService.fillGeometry(stops, routeIndex));
             }
         }
+        if (tasks.isEmpty()) {
+            return;
+        }
+        if (tasks.size() == 1 || clusterParallelSolver == null) {
+            for (Runnable task : tasks) {
+                task.run();
+            }
+            return;
+        }
+        clusterParallelSolver.runAll(tasks);
     }
 
     static List<String> normalizedSkills(Set<String> skills) {
@@ -701,6 +806,92 @@ public class OptimizationService {
         normalizedSkills(skills).forEach(builder::addRequiredSkill);
     }
 
+    private record SolveOutcome(VehicleRoutingProblemSolution solution, boolean runtimeCapHit) {
+    }
+
+    private SolveOutcome solveProblem(
+            VehicleRoutingProblem vrp,
+            OptimizationContext context,
+            OptimizationConfig config,
+            Map<String, Integer> clusterAssignment,
+            JobRegistry.JobHandle handle,
+            Long jobId,
+            boolean isPareto) {
+
+        Integer distinctClusters = clusterCount(clusterAssignment);
+        boolean useClusterParallel = solveMode == ClusterParallelSolver.SolveMode.CLUSTER_PARALLEL
+                && distinctClusters != null
+                && distinctClusters > 1;
+
+        if (useClusterParallel) {
+            Map<String, Double> vehicleMaxDistances = buildVehicleMaxDistances(context);
+            int maxIterations = config.getMaxIterations() != null ? config.getMaxIterations() : 2000;
+            long maxRuntimeSeconds = (engineLimits != null ? engineLimits : EngineLimits.defaults())
+                    .maxRuntimeSeconds();
+            SolverDeadline deadline = new SolverDeadline(handle::isCancelRequested, handle.startedAt(),
+                    Duration.ofSeconds(maxRuntimeSeconds), Clock.systemUTC());
+
+            handle.setPhase(JobRegistry.Phase.SOLVING);
+            ClusterParallelSolver solver = clusterParallelSolver;
+            boolean transientSolver = (solver == null);
+            if (transientSolver) {
+                solver = new ClusterParallelSolver();
+            }
+            try {
+                VehicleRoutingProblemSolution merged = solver.solve(
+                        vrp,
+                        clusterAssignment,
+                        vehicleMaxDistances,
+                        SENTINEL_DISTANCE_THRESHOLD,
+                        maxIterations,
+                        config.getSeed(),
+                        deadline,
+                        handle,
+                        jobId,
+                        config.getTimeoutSeconds());
+                if (handle.isCancelRequested()) {
+                    throw new JobCancelledException(isPareto
+                            ? "Job bị hủy trong lúc solve (Pareto)"
+                            : "Job bị hủy trong lúc solve");
+                }
+                return new SolveOutcome(merged, deadline.deadlineHit());
+            } finally {
+                if (transientSolver) {
+                    solver.shutdownPool();
+                }
+            }
+        }
+
+        // Unchanged monolithic path (small jobs, C <= 1, or gvrp.solve.mode=MONOLITHIC)
+        lastMonolithicDeadline.remove();
+        VehicleRoutingAlgorithm algorithm = createAlgorithm(vrp, context, config, clusterAssignment, handle);
+        SolverDeadline monolithicDeadline = lastMonolithicDeadline.get();
+        lastMonolithicDeadline.remove();
+        addProgressListener(algorithm, jobId, config, handle);
+
+        handle.setPhase(JobRegistry.Phase.SOLVING);
+        Collection<VehicleRoutingProblemSolution> solutions = algorithm.searchSolutions();
+        VehicleRoutingProblemSolution bestSolution = Solutions.bestOf(solutions);
+
+        if (handle.isCancelRequested()) {
+            throw new JobCancelledException(isPareto
+                    ? "Job bị hủy trong lúc solve (Pareto)"
+                    : "Job bị hủy trong lúc solve");
+        }
+        return new SolveOutcome(bestSolution, monolithicDeadline != null && monolithicDeadline.deadlineHit());
+    }
+
+    private Map<String, Double> buildVehicleMaxDistances(OptimizationContext context) {
+        Map<String, Double> vehicleMaxDistances = new HashMap<>();
+        for (Vehicle v : context.vehicleDTOs().values()) {
+            VehicleType vt = context.vehicleTypeDTOs().get(v.getVehicleTypeId());
+            if (vt != null && vt.getMaxDistance() != null) {
+                vehicleMaxDistances.put("vehicle-" + v.getId(), vt.getMaxDistance() * 1000.0);
+            }
+        }
+        return vehicleMaxDistances;
+    }
+
     // ==================== CREATE ALGORITHM ====================
 
     private VehicleRoutingAlgorithm createAlgorithm(
@@ -711,13 +902,7 @@ public class OptimizationService {
             JobRegistry.JobHandle handle
     ) {
 
-        Map<String, Double> vehicleMaxDistances = new HashMap<>();
-        for (Vehicle v : context.vehicleDTOs().values()) {
-            VehicleType vt = context.vehicleTypeDTOs().get(v.getVehicleTypeId());
-            if (vt.getMaxDistance() != null) {
-                vehicleMaxDistances.put("vehicle-" + v.getId(), vt.getMaxDistance() * 1000.0);
-            }
-        }
+        Map<String, Double> vehicleMaxDistances = buildVehicleMaxDistances(context);
 
         int maxIterations = config.getMaxIterations() != null ? config.getMaxIterations() : 2000;
         int numThreads = config.getNumThreads() != null ? config.getNumThreads() : 1;
@@ -770,6 +955,7 @@ public class OptimizationService {
                 .maxRuntimeSeconds();
         SolverDeadline deadline = new SolverDeadline(handle::isCancelRequested, handle.startedAt(),
                 Duration.ofSeconds(maxRuntimeSeconds), Clock.systemUTC());
+        lastMonolithicDeadline.set(deadline);
         algorithm.setPrematureAlgorithmTermination(solution -> deadline.shouldStop());
         algorithm.addListener((AlgorithmEndsListener) (problem, found) -> {
             if (deadline.deadlineHit()) {
